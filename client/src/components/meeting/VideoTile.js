@@ -62,7 +62,6 @@ export default function VideoTile({
           Track.Source.Camera
         );
 
-      // Prefer screen share over camera.
       const activePublication =
         screenPublication?.track
           ? screenPublication
@@ -209,7 +208,7 @@ export default function VideoTile({
   }, [participant, isLocal]);
 
   return (
-    <div className="relative aspect-video min-h-[180px] overflow-hidden rounded-2xl border border-white/10 bg-black">
+    <div className="relative aspect-video min-h-[130px] sm:min-h-[180px] overflow-hidden rounded-xl sm:rounded-2xl border border-white/10 bg-black">
 
       {!cameraOff || isScreenSharing ? (
         <video
@@ -220,12 +219,12 @@ export default function VideoTile({
           className={`h-full w-full ${
             isScreenSharing
               ? "object-contain bg-black"
-              : "object-cover"
+              : "object-contain sm:object-cover"
           }`}
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#142B55] to-[#090D18]">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/10 text-2xl font-bold text-white">
+          <div className="flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-full bg-white/10 text-2xl font-bold text-white">
             {initials}
           </div>
         </div>
@@ -239,7 +238,7 @@ export default function VideoTile({
         />
       )}
 
-      <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-lg bg-black/70 px-3 py-2 text-sm text-white backdrop-blur-md">
+      <div className="absolute bottom-2 left-2 sm:bottom-3 sm:left-3 flex items-center gap-2 rounded-lg bg-black/70 px-2 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm text-white backdrop-blur-md">
         <span>{name}</span>
 
         {isScreenSharing && (
@@ -257,7 +256,7 @@ export default function VideoTile({
       </div>
 
       {cameraOff && !isScreenSharing && (
-        <div className="absolute right-3 top-3 rounded-lg bg-black/50 p-2 text-white">
+        <div className="absolute right-2 top-2 rounded-lg bg-black/50 p-2 text-white">
           <VideoOff size={16} />
         </div>
       )}

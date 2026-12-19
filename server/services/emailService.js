@@ -1,45 +1,32 @@
 
-import nodemailer from "nodemailer";
+const getEmailConfig = () => {
+  const { EMAIL_API_URL, EMAIL_API_SECRET } = process.env;
 
-const createTransporter = () => {
-  const requiredEnv = ["EMAIL_USER", "EMAIL_PASS"];
-
-  const missingEnv = requiredEnv.filter(
-    (key) => !process.env[key]
-  );
-
-  if (missingEnv.length > 0) {
+  if (!EMAIL_API_URL || !EMAIL_API_SECRET) {
     throw new Error(
-      `Missing email configuration: ${missingEnv.join(", ")}`
+      "Missing EMAIL_API_URL or EMAIL_API_SECRET environment variable"
     );
   }
 
-  return nodemailer.createTransport({
-  host: process.env.EMAIL_HOST || "smtp.gmail.com",
-  port: Number(process.env.EMAIL_PORT || 587),
-  secure: process.env.EMAIL_SECURE === "true",
-  requireTLS: true,
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS.replace(/\s/g, ""),
-  },
-  tls: {
-    rejectUnauthorized: true,
-  },
-});
+  if (!EMAIL_API_URL.startsWith("https://script.google.com/")) {
+    throw new Error("Invalid Google Apps Script Web App URL");
+  }
+
+  return {
+    url: EMAIL_API_URL,
+    secret: EMAIL_API_SECRET,
+  };
 };
 
 export const verifyEmailConnection = async () => {
   try {
-    const transporter = createTransporter();
+    getEmailConfig();
 
-    await transporter.verify();
-
-    console.log("Email SMTP connection successful");
+    console.log("MeetFlow Email API configuration successful");
 
     return true;
   } catch (error) {
-    console.error("Email SMTP Error:", error.message);
+    console.error("Email API configuration error:", error.message);
     throw error;
   }
 };
@@ -51,45 +38,73 @@ export const sendEmail = async ({
   text,
 }) => {
   try {
-    const transporter = createTransporter();
-
-    const info = await transporter.sendMail({
-      from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
-      to,
-      subject,
-      text,
-      html,
-    });
-
-    console.log("========== EMAIL DELIVERY REPORT ==========");
-    console.log("Message ID:", info.messageId);
-    console.log("Accepted:", info.accepted);
-    console.log("Rejected:", info.rejected);
-    console.log("SMTP Response:", info.response);
-    console.log("============================================");
-
-    if (!info.accepted || info.accepted.length === 0) {
-      throw new Error("Email recipient was not accepted by SMTP server");
+    if (!to || !subject || (!html && !text)) {
+      throw new Error("Missing required email fields");
     }
 
-    return info;
+    const config = getEmailConfig();
+
+    const response = await fetch(config.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        secret: config.secret,
+        to,
+        subject,
+        html,
+        text,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+
+    const responseText = await response.text();
+
+    let result;
+
+    try {
+      result = JSON.parse(responseText);
+    } catch {
+      throw new Error(
+        "Invalid response received from Google Email API"
+      );
+    }
+
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result.message || `Email API failed with status ${response.status}`
+      );
+    }
+
+    console.log("========== EMAIL DELIVERY REPORT ==========");
+    console.log("Recipient:", to);
+    console.log("Subject:", subject);
+    console.log("Google Email API:", "Success");
+    console.log("============================================");
+
+    return {
+      success: true,
+      accepted: [to],
+    };
   } catch (error) {
     console.error("Email sending failed:", error.message);
     throw error;
   }
 };
 
-
 export const sendVerificationEmail = async ({
   to,
   name,
   verificationUrl,
 }) => {
+  const safeName = String(name || "User");
+
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 25px;">
-      <h2 style="color: #6d28d9;">Welcome to MeetFlow!</h2>
+      <h2 style="color: #142B55;">Welcome to MeetFlow!</h2>
 
-      <p>Hello ${name},</p>
+      <p>Hello ${safeName},</p>
 
       <p>
         Thank you for creating your MeetFlow account.
@@ -100,7 +115,7 @@ export const sendVerificationEmail = async ({
         href="${verificationUrl}"
         style="
           display: inline-block;
-          background: #6d28d9;
+          background: #142B55;
           color: white;
           padding: 12px 24px;
           text-decoration: none;
@@ -122,24 +137,43 @@ export const sendVerificationEmail = async ({
     to,
     subject: "Verify your MeetFlow email address",
     html,
-    text: `Hello ${name}, verify your MeetFlow email: ${verificationUrl}`,
+    text: `Hello ${safeName}, verify your MeetFlow email: ${verificationUrl}`,
   });
 };
+
 export const sendPasswordResetEmail = async ({
   to,
   name,
   resetUrl,
 }) => {
+  const safeName = String(name || "User");
+
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 25px;">
-      <h2 style="color: #6d28d9;">MeetFlow Password Reset</h2>
-      <p>Hello ${name},</p>
+      <h2 style="color: #142B55;">MeetFlow Password Reset</h2>
+
+      <p>Hello ${safeName},</p>
+
       <p>We received a request to reset your MeetFlow password.</p>
-      <a href="${resetUrl}" style="display:inline-block;background:#6d28d9;color:white;padding:12px 24px;text-decoration:none;border-radius:8px;">
+
+      <a
+        href="${resetUrl}"
+        style="
+          display: inline-block;
+          background: #142B55;
+          color: white;
+          padding: 12px 24px;
+          text-decoration: none;
+          border-radius: 8px;
+        "
+      >
         Reset Password
       </a>
+
       <p>This link expires in 15 minutes.</p>
+
       <p>If you did not request this, ignore this email.</p>
+
       <p>MeetFlow Team</p>
     </div>
   `;
@@ -148,6 +182,6 @@ export const sendPasswordResetEmail = async ({
     to,
     subject: "Reset your MeetFlow password",
     html,
-    text: `Hello ${name}, reset your MeetFlow password: ${resetUrl}`,
+    text: `Hello ${safeName}, reset your MeetFlow password: ${resetUrl}`,
   });
 };

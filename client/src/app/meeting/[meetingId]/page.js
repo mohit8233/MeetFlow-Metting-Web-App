@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -34,7 +35,6 @@ import {
   Settings2,
   Clock,
   Check,
-  UserCheck,
   UserRoundX,
 } from "lucide-react";
 
@@ -292,8 +292,6 @@ export default function MeetingRoomPage() {
         if (!cancelled) {
           const responseData = error.response?.data;
 
-          // A participant may receive a waiting response
-          // with a non-standard HTTP status from the server.
           if (
             responseData?.waitingRoom ||
             responseData?.status === "waiting"
@@ -362,784 +360,475 @@ export default function MeetingRoomPage() {
   // SOCKET.IO
   // --------------------------------------------------
 
+  // --------------------------------------------------
+  // SOCKET.IO CONNECTION
+  // --------------------------------------------------
+
   useEffect(() => {
     if (!meetingId) return;
 
     let socket;
-    let mounted = true;
 
-    // ------------------------------
-    // CHAT EVENTS
-    // ------------------------------
-
-    const handleIncomingMessage = (payload) => {
-      const incoming =
-        payload?.message ||
-        payload?.reply ||
-        payload;
-
-      if (!incoming?._id || !mounted) return;
-
-      setMessages((previous) => {
-        const exists = previous.some(
-          (item) => String(item._id) === String(incoming._id)
-        );
-
-        if (exists) return previous;
-
-        return [...previous, incoming];
-      });
-    };
-
-    const handleEditedMessage = (updatedMessage) => {
-      if (!mounted || !updatedMessage?._id) return;
-
-      setMessages((previous) =>
-        previous.map((item) =>
-          String(item._id) === String(updatedMessage._id)
-            ? updatedMessage
-            : item
-        )
-      );
-    };
-
-    const handleDeletedMessage = (payload) => {
-      if (!mounted || !payload?._id) return;
-
-      setMessages((previous) =>
-        previous.map((item) =>
-          String(item._id) === String(payload._id)
-            ? {
-                ...item,
-                content: "",
-                isDeleted: true,
-                deletedAt: payload.deletedAt,
-              }
-            : item
-        )
-      );
-    };
-
-    const handleUserTyping = (payload) => {
-      if (!mounted || !payload?.userId) return;
-
-      if (String(payload.userId) === currentUserId) return;
-
-      setTypingUsers((previous) => {
-        const exists = previous.some(
-          (item) => String(item.userId) === String(payload.userId)
-        );
-
-        if (payload.isTyping && !exists) {
-          return [...previous, payload];
-        }
-
-        if (!payload.isTyping) {
-          return previous.filter(
-            (item) =>
-              String(item.userId) !== String(payload.userId)
-          );
-        }
-
-        return previous;
-      });
-    };
-
-    // ------------------------------
-    // PARTICIPANT EVENTS
-    // ------------------------------
-
-    const upsertParticipantRecord = (participant) => {
-      if (!participant?._id) return;
-
-      setParticipantRecords((previous) => {
-        const exists = previous.some(
-          (item) => String(item._id) === String(participant._id)
-        );
-
-        return exists
-          ? previous.map((item) =>
-              String(item._id) === String(participant._id)
-                ? { ...item, ...participant }
-                : item
-            )
-          : [...previous, participant];
-      });
-
-      if (getId(participant.user) === currentUserId) {
-        setHandRaised(Boolean(participant.isHandRaised));
-      }
-    };
-
-    const handleParticipantStatus = (payload) => {
-      if (
-        !mounted ||
-        String(payload?.meetingId) !== String(meetingId)
-      ) {
-        return;
-      }
-
-      upsertParticipantRecord(payload.participant);
-    };
-
-    const handleParticipantPermissions = (payload) => {
-      if (!mounted) return;
-
-      if (
-        payload?.meetingId &&
-        String(payload.meetingId) !== String(meetingId)
-      ) {
-        return;
-      }
-
-      const updatedParticipant = payload?.participant;
-
-      const updatedPermissions =
-        payload?.permissions ||
-        updatedParticipant?.permissions ||
-        payload?.updatedPermissions;
-
-      const targetUserId =
-        getId(updatedParticipant?.user) ||
-        getId(payload?.userId) ||
-        getId(payload?.participantUserId);
-
-      const targetParticipantId =
-        getId(updatedParticipant) ||
-        getId(payload?.participantId);
-
-      if (updatedParticipant?._id) {
-        upsertParticipantRecord({
-          ...updatedParticipant,
-          permissions:
-            updatedPermissions ||
-            updatedParticipant.permissions,
-        });
-      } else if (updatedPermissions) {
-        setParticipantRecords((previous) =>
-          previous.map((item) => {
-            const matches =
-              (targetParticipantId &&
-                String(item._id) === targetParticipantId) ||
-              (targetUserId &&
-                getId(item.user) === targetUserId);
-
-            return matches
-              ? {
-                  ...item,
-                  permissions: {
-                    ...item.permissions,
-                    ...updatedPermissions,
-                  },
-                }
-              : item;
-          })
-        );
-      }
-
-      if (
-        updatedPermissions &&
-        targetUserId === currentUserId
-      ) {
-        syncPermissions(updatedPermissions);
-      }
-    };
-
-    const handleParticipantLeft = (payload) => {
-      if (!mounted) return;
-
-      setParticipantRecords((previous) =>
-        previous.filter(
-          (item) => getId(item.user) !== String(payload?.userId)
-        )
-      );
-    };
-
-    const handleParticipantRemoved = async (payload) => {
-      if (
-        !mounted ||
-        String(payload?.meetingId) !== String(meetingId)
-      ) {
-        return;
-      }
-
-      setParticipantRecords((previous) =>
-        previous.filter(
-          (item) =>
-            String(item._id) !== String(payload.participantId) &&
-            getId(item.user) !== String(payload.userId)
-        )
-      );
-
-      if (String(payload.userId) === currentUserId) {
-        if (actionStartedRef.current) return;
-
-        actionStartedRef.current = true;
-
-        await disconnectFromRoom();
-
-        router.replace("/dashboard");
-      }
-    };
-
-    const handleParticipantMuted = (payload) => {
-      if (
-        !mounted ||
-        String(payload?.meetingId) !== String(meetingId)
-      ) {
-        return;
-      }
-
-      setParticipantRecords((previous) =>
-        previous.map((item) =>
-          String(item._id) === String(payload.participantId)
-            ? { ...item, isMuted: true }
-            : item
-        )
-      );
-    };
-
-    // ------------------------------
-    // WAITING ROOM EVENTS
-    // ------------------------------
-
-    const handleWaitingParticipant = (payload) => {
-      if (!mounted || !isHost) return;
-
-      if (
-        payload?.meetingId &&
-        String(payload.meetingId) !== String(meetingId)
-      ) {
-        return;
-      }
-
-      const participant =
-        payload?.participant ||
-        payload?.waitingParticipant;
-
-      if (participant?._id) {
-        setWaitingParticipants((previous) => {
-          const exists = previous.some(
-            (item) => String(item._id) === String(participant._id)
-          );
-
-          return exists
-            ? previous.map((item) =>
-                String(item._id) === String(participant._id)
-                  ? { ...item, ...participant }
-                  : item
-              )
-            : [...previous, participant];
-        });
-      } else {
-        refreshWaitingParticipants();
-      }
-    };
-
-    const handleWaitingRoomUpdated = (payload) => {
-      if (!mounted || !isHost) return;
-
-      if (
-        payload?.meetingId &&
-        String(payload.meetingId) !== String(meetingId)
-      ) {
-        return;
-      }
-
-      refreshWaitingParticipants();
-    };
-
-    // Participant gets admitted through personal Socket.IO room.
-    const handleParticipantAdmitted = async (payload) => {
-      if (!mounted || !isWaiting) return;
-
-      if (
-        payload?.meetingId &&
-        String(payload.meetingId) !== String(meetingId)
-      ) {
-        return;
-      }
-
-      if (admissionInProgressRef.current) return;
-
-      admissionInProgressRef.current = true;
-
-      try {
-        setWaitingMessage("You've been admitted. Joining meeting...");
-
-        // Confirm the participant's approved status with backend.
-        const joinResponse =
-          await meetingService.joinMeetingById(meetingId);
-
-        if (!mounted) return;
-
-        if (joinResponse?.waitingRoom) {
-          admissionInProgressRef.current = false;
-          setWaitingMessage(
-            "Your request is still waiting for host approval."
-          );
-          return;
-        }
-
-        await loadApprovedMeeting();
-      } catch (error) {
-        console.error("Meeting admission error:", error);
-
-        if (mounted) {
-          admissionInProgressRef.current = false;
-
-          setMeetingError(
-            error.response?.data?.message ||
-              "Unable to enter the meeting. Please try again."
-          );
-
-          setIsWaiting(false);
-        }
-      }
-    };
-
-    const handleParticipantRejected = (payload) => {
-      if (!mounted) return;
-
-      if (
-        payload?.meetingId &&
-        String(payload.meetingId) !== String(meetingId)
-      ) {
-        return;
-      }
-
-      if (isHost) {
-        refreshWaitingParticipants();
-      }
-
-      // The rejection event is sent to the participant's personal room.
-      if (!isHost) {
-        setIsWaiting(false);
-        setWaitingRejected(true);
-        setWaitingMessage(
-          payload?.message ||
-            "The host has declined your request to join this meeting."
-        );
-      }
-    };
-
-    // ------------------------------
-    // MEETING EVENTS
-    // ------------------------------
+    try {
+      socket = getSocket();
+    } catch (error) {
+      console.error("Socket initialization failed:", error);
+      return;
+    }
+
+    if (!socket) return;
 
     const handleConnect = () => {
-      if (!mounted) return;
-
       setSocketConnected(true);
 
-      // Never join the meeting Socket.IO room before approval.
       if (joinReadyRef.current) {
         socket.emit("meeting:join", { meetingId });
+      }
+
+      if (isWaiting) {
+        socket.emit("meeting:waiting:join", { meetingId });
       }
     };
 
     const handleDisconnect = () => {
-      if (!mounted) return;
-
       setSocketConnected(false);
-      setTypingUsers([]);
     };
 
-    const handleMeetingEnded = async (payload) => {
+    const handleConnectError = (error) => {
+      console.error("Meeting socket error:", error.message);
+      setSocketConnected(false);
+    };
+
+    const handleMessageReceive = (newMessage) => {
       if (
-        payload?.meetingId &&
-        String(payload.meetingId) !== String(meetingId)
+        getId(newMessage?.conversation || newMessage?.meeting) !==
+        meetingId &&
+        getId(newMessage?.meetingId) !== meetingId
       ) {
         return;
       }
 
-      if (meetingEndedRef.current) return;
+      setMessages((previous) => {
+        const incomingId = getId(newMessage);
 
-      meetingEndedRef.current = true;
-      actionStartedRef.current = true;
-
-      await disconnectFromRoom();
-
-      if (mounted) {
-        router.replace("/dashboard");
-      }
-    };
-
-    // ------------------------------
-    // REGISTER EVENTS
-    // ------------------------------
-
-    try {
-      socket = getSocket();
-
-      socket.on("connect", handleConnect);
-      socket.on("disconnect", handleDisconnect);
-
-      socket.on("chat:new-message", handleIncomingMessage);
-      socket.on("message:edited", handleEditedMessage);
-      socket.on("message:deleted", handleDeletedMessage);
-      socket.on("chat:user-typing", handleUserTyping);
-
-      socket.on("meeting:ended", handleMeetingEnded);
-
-      socket.on(
-        "participant:status-updated",
-        handleParticipantStatus
-      );
-
-      socket.on(
-        "participant:permissions-updated",
-        handleParticipantPermissions
-      );
-
-      socket.on(
-        "participant:muted-by-host",
-        handleParticipantMuted
-      );
-
-      socket.on("participant:left", handleParticipantLeft);
-      socket.on("participant:removed", handleParticipantRemoved);
-
-      // Waiting room
-      socket.on("participant:waiting", handleWaitingParticipant);
-      socket.on("waiting-room:updated", handleWaitingRoomUpdated);
-      socket.on("participant:admitted", handleParticipantAdmitted);
-      socket.on("participant:rejected", handleParticipantRejected);
-
-      if (socket.connected) {
-        handleConnect();
-      } else {
-        socket.connect();
-      }
-    } catch (error) {
-      console.error("Socket connection error:", error);
-      setSocketConnected(false);
-    }
-
-    // ------------------------------
-    // CLEANUP
-    // ------------------------------
-
-    return () => {
-      mounted = false;
-
-      clearTimeout(typingTimeoutRef.current);
-
-      if (socket) {
-        if (socket.connected) {
-          socket.emit("chat:typing", {
-            meetingId,
-            isTyping: false,
-          });
-
-          // Only leave the meeting room if actually approved.
-          if (joinReadyRef.current) {
-            socket.emit("meeting:leave", { meetingId });
-          }
+        if (
+          incomingId &&
+          previous.some((item) => getId(item) === incomingId)
+        ) {
+          return previous;
         }
 
-        socket.off("connect", handleConnect);
-        socket.off("disconnect", handleDisconnect);
+        return [...previous, newMessage];
+      });
+    };
 
-        socket.off("chat:new-message", handleIncomingMessage);
-        socket.off("message:edited", handleEditedMessage);
-        socket.off("message:deleted", handleDeletedMessage);
-        socket.off("chat:user-typing", handleUserTyping);
+    const handleMessageUpdated = (updatedMessage) => {
+      setMessages((previous) =>
+        previous.map((item) =>
+          getId(item) === getId(updatedMessage)
+            ? { ...item, ...updatedMessage }
+            : item
+        )
+      );
+    };
 
-        socket.off("meeting:ended", handleMeetingEnded);
+    const handleMessageDeleted = (payload) => {
+      const deletedId = getId(payload?.message || payload);
 
-        socket.off(
-          "participant:status-updated",
-          handleParticipantStatus
+      if (!deletedId) return;
+
+      setMessages((previous) =>
+        previous.filter((item) => getId(item) !== deletedId)
+      );
+    };
+
+    const handleParticipantJoined = (payload) => {
+      const participant =
+        payload?.participant || payload;
+
+      if (!participant) return;
+
+      setParticipantRecords((previous) => {
+        const participantId = getId(participant.user || participant);
+
+        if (
+          participantId &&
+          previous.some(
+            (item) =>
+              getId(item.user || item) === participantId
+          )
+        ) {
+          return previous.map((item) =>
+            getId(item.user || item) === participantId
+              ? { ...item, ...participant }
+              : item
+          );
+        }
+
+        return [...previous, participant];
+      });
+    };
+
+    const handleParticipantLeft = (payload) => {
+      const participantId = getId(
+        payload?.userId ||
+        payload?.participantId ||
+        payload?.user ||
+        payload
+      );
+
+      if (!participantId) return;
+
+      setParticipantRecords((previous) =>
+        previous.filter(
+          (item) => getId(item.user || item) !== participantId
+        )
+      );
+    };
+
+    const handleParticipantUpdated = (payload) => {
+      const participant =
+        payload?.participant || payload;
+
+      const participantId = getId(
+        participant?.user || participant
+      );
+
+      if (!participantId) return;
+
+      setParticipantRecords((previous) =>
+        previous.map((item) =>
+          getId(item.user || item) === participantId
+            ? { ...item, ...participant }
+            : item
+        )
+      );
+    };
+
+    const handleHandRaised = (payload) => {
+      const participantId = getId(
+        payload?.userId || payload?.user || payload
+      );
+
+      if (!participantId) return;
+
+      setParticipantRecords((previous) =>
+        previous.map((item) =>
+          getId(item.user || item) === participantId
+            ? { ...item, isHandRaised: true }
+            : item
+        )
+      );
+    };
+
+    const handleHandLowered = (payload) => {
+      const participantId = getId(
+        payload?.userId || payload?.user || payload
+      );
+
+      if (!participantId) return;
+
+      setParticipantRecords((previous) =>
+        previous.map((item) =>
+          getId(item.user || item) === participantId
+            ? { ...item, isHandRaised: false }
+            : item
+        )
+      );
+    };
+
+    const handleTyping = (payload) => {
+      const typingUserId = getId(
+        payload?.userId || payload?.user
+      );
+
+      if (!typingUserId || typingUserId === currentUserId) return;
+
+      setTypingUsers((previous) => {
+        if (previous.some((item) => getId(item) === typingUserId)) {
+          return previous;
+        }
+
+        return [
+          ...previous,
+          payload.user || { _id: typingUserId, name: "Someone" },
+        ];
+      });
+    };
+
+    const handleStopTyping = (payload) => {
+      const typingUserId = getId(
+        payload?.userId || payload?.user
+      );
+
+      setTypingUsers((previous) =>
+        previous.filter((item) => getId(item) !== typingUserId)
+      );
+    };
+
+    const handleWaitingParticipant = (payload) => {
+      const participant =
+        payload?.participant || payload;
+
+      if (!participant) return;
+
+      setWaitingParticipants((previous) => {
+        const participantId = getId(
+          participant.user || participant
         );
 
-        socket.off(
-          "participant:permissions-updated",
-          handleParticipantPermissions
-        );
+        if (
+          previous.some(
+            (item) =>
+              getId(item.user || item) === participantId
+          )
+        ) {
+          return previous;
+        }
 
-        socket.off(
-          "participant:muted-by-host",
-          handleParticipantMuted
-        );
+        return [...previous, participant];
+      });
+    };
 
-        socket.off("participant:left", handleParticipantLeft);
-        socket.off("participant:removed", handleParticipantRemoved);
+    const handleWaitingParticipantRemoved = (payload) => {
+      const participantId = getId(
+        payload?.userId ||
+        payload?.participantId ||
+        payload?.user ||
+        payload
+      );
 
-        socket.off(
-          "participant:waiting",
-          handleWaitingParticipant
-        );
+      setWaitingParticipants((previous) =>
+        previous.filter(
+          (item) => getId(item.user || item) !== participantId
+        )
+      );
+    };
 
-        socket.off(
-          "waiting-room:updated",
-          handleWaitingRoomUpdated
-        );
-
-        socket.off(
-          "participant:admitted",
-          handleParticipantAdmitted
-        );
-
-        socket.off(
-          "participant:rejected",
-          handleParticipantRejected
-        );
+    const handleMeetingAdmitted = async (payload) => {
+      if (getId(payload?.meetingId) && getId(payload.meetingId) !== meetingId) {
+        return;
       }
 
-      joinReadyRef.current = false;
+      if (admissionInProgressRef.current || joinReadyRef.current) {
+        return;
+      }
+
+      admissionInProgressRef.current = true;
+
+      try {
+        await loadApprovedMeeting();
+      } catch (error) {
+        console.error("Meeting admission failed:", error);
+
+        setMeetingError(
+          error.response?.data?.message ||
+            "Unable to enter the meeting. Please try again."
+        );
+      } finally {
+        admissionInProgressRef.current = false;
+      }
     };
-  }, [
-    meetingId,
-    currentUserId,
-    isHost,
-    isWaiting,
-    disconnectFromRoom,
-    router,
-    syncPermissions,
-  ]);
 
-  // --------------------------------------------------
-  // HOST: ADMIT PARTICIPANT
-  // --------------------------------------------------
+    const handleMeetingRejected = (payload) => {
+      setWaitingRejected(true);
+      setIsWaiting(false);
 
-  const handleAdmitParticipant = async (participantRecord) => {
-    if (
-      !isHost ||
-      !participantRecord?._id ||
-      waitingActionId
-    ) {
-      return;
+      setWaitingMessage(
+        payload?.message ||
+          "The host did not approve your request."
+      );
+    };
+
+    const handleMeetingEnded = (payload) => {
+      if (
+        payload?.meetingId &&
+        getId(payload.meetingId) !== meetingId
+      ) {
+        return;
+      }
+
+      meetingEndedRef.current = true;
+      joinReadyRef.current = false;
+      setJoinReady(false);
+
+      disconnectFromRoom();
+
+      setMeetingError(
+        payload?.message || "The meeting has ended."
+      );
+    };
+
+    const handleMeetingError = (payload) => {
+      console.error(
+        "Meeting socket error:",
+        payload?.message || payload
+      );
+    };
+
+    socket.on("connect", handleConnect);
+    socket.on("disconnect", handleDisconnect);
+    socket.on("connect_error", handleConnectError);
+
+    socket.on("message:receive", handleMessageReceive);
+    socket.on("message:new", handleMessageReceive);
+    socket.on("message:updated", handleMessageUpdated);
+    socket.on("message:deleted", handleMessageDeleted);
+
+    socket.on("participant:joined", handleParticipantJoined);
+    socket.on("participant:left", handleParticipantLeft);
+    socket.on("participant:updated", handleParticipantUpdated);
+
+    socket.on("hand:raised", handleHandRaised);
+    socket.on("hand:lowered", handleHandLowered);
+
+    socket.on("typing:start", handleTyping);
+    socket.on("typing:stop", handleStopTyping);
+
+    socket.on("meeting:waiting:participant", handleWaitingParticipant);
+    socket.on(
+      "meeting:waiting:removed",
+      handleWaitingParticipantRemoved
+    );
+
+    socket.on("meeting:admitted", handleMeetingAdmitted);
+    socket.on("meeting:rejected", handleMeetingRejected);
+    socket.on("meeting:ended", handleMeetingEnded);
+    socket.on("meeting:error", handleMeetingError);
+
+    if (socket.connected) {
+      handleConnect();
+    } else {
+      socket.connect();
     }
 
-    try {
-      setWaitingActionError("");
-      setWaitingActionId(String(participantRecord._id));
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("disconnect", handleDisconnect);
+      socket.off("connect_error", handleConnectError);
 
-      await meetingService.admitParticipant(
-        meetingId,
-        participantRecord._id
+      socket.off("message:receive", handleMessageReceive);
+      socket.off("message:new", handleMessageReceive);
+      socket.off("message:updated", handleMessageUpdated);
+      socket.off("message:deleted", handleMessageDeleted);
+
+      socket.off("participant:joined", handleParticipantJoined);
+      socket.off("participant:left", handleParticipantLeft);
+      socket.off("participant:updated", handleParticipantUpdated);
+
+      socket.off("hand:raised", handleHandRaised);
+      socket.off("hand:lowered", handleHandLowered);
+
+      socket.off("typing:start", handleTyping);
+      socket.off("typing:stop", handleStopTyping);
+
+      socket.off(
+        "meeting:waiting:participant",
+        handleWaitingParticipant
       );
 
-      setWaitingParticipants((previous) =>
-        previous.filter(
-          (item) =>
-            String(item._id) !== String(participantRecord._id)
-        )
+      socket.off(
+        "meeting:waiting:removed",
+        handleWaitingParticipantRemoved
       );
-    } catch (error) {
-      setWaitingActionError(
-        error.response?.data?.message ||
-          "Unable to admit participant."
-      );
-    } finally {
-      setWaitingActionId("");
-    }
-  };
+
+      socket.off("meeting:admitted", handleMeetingAdmitted);
+      socket.off("meeting:rejected", handleMeetingRejected);
+      socket.off("meeting:ended", handleMeetingEnded);
+      socket.off("meeting:error", handleMeetingError);
+    };
+  }, [meetingId, currentUserId, isWaiting]);
 
   // --------------------------------------------------
-  // HOST: REJECT PARTICIPANT
-  // --------------------------------------------------
-
-  const handleRejectParticipant = async (participantRecord) => {
-    if (
-      !isHost ||
-      !participantRecord?._id ||
-      waitingActionId
-    ) {
-      return;
-    }
-
-    try {
-      setWaitingActionError("");
-      setWaitingActionId(String(participantRecord._id));
-
-      await meetingService.rejectParticipant(
-        meetingId,
-        participantRecord._id
-      );
-
-      setWaitingParticipants((previous) =>
-        previous.filter(
-          (item) =>
-            String(item._id) !== String(participantRecord._id)
-        )
-      );
-    } catch (error) {
-      setWaitingActionError(
-        error.response?.data?.message ||
-          "Unable to reject participant."
-      );
-    } finally {
-      setWaitingActionId("");
-    }
-  };
-
-  // --------------------------------------------------
-  // SCROLL CHAT
+  // SOCKET ROOM JOIN / LEAVE
   // --------------------------------------------------
 
   useEffect(() => {
-    if (activePanel === "chat") {
-      chatEndRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "end",
-      });
-    }
-  }, [messages.length, activePanel]);
+    if (!joinReady || !meetingId) return;
 
-  // --------------------------------------------------
-  // MEETING DETAILS
-  // --------------------------------------------------
+    let socket;
 
-  const meetingCode = meeting?.meetingCode || meetingId;
-
-  const participants = useMemo(() => {
-    const local = localParticipant
-      ? [{ participant: localParticipant, isLocal: true }]
-      : [];
-
-    const remote = remoteParticipants.map((participant) => ({
-      participant,
-      isLocal: false,
-    }));
-
-    return [...local, ...remote];
-  }, [localParticipant, remoteParticipants]);
-
-  // --------------------------------------------------
-  // SCREEN SHARE
-  // --------------------------------------------------
-
-  const handleScreenShare = async () => {
-    if (
-      !room ||
-      !isConnected ||
-      screenShareLoading ||
-      !myPermissions.canShareScreen
-    ) {
+    try {
+      socket = getSocket();
+    } catch (error) {
+      console.error("Socket unavailable:", error);
       return;
     }
 
-    setScreenShareLoading(true);
-    setScreenShareError("");
+    if (!socket) return;
 
-    try {
-      const result = await toggleScreenShare();
+    const joinRoom = () => {
+      socket.emit("meeting:join", { meetingId });
+    };
 
-      if (result === false) {
-        setScreenShareError(
-          "Screen sharing is unavailable or was cancelled on this device."
-        );
-      }
-    } catch (error) {
-      setScreenShareError(
-        error?.message ||
-          "Unable to start screen sharing."
-      );
-    } finally {
-      setScreenShareLoading(false);
+    if (socket.connected) {
+      joinRoom();
+    } else {
+      socket.connect();
+      socket.once("connect", joinRoom);
     }
-  };
+
+    return () => {
+      socket.off("connect", joinRoom);
+      socket.emit("meeting:leave", { meetingId });
+    };
+  }, [joinReady, meetingId]);
 
   // --------------------------------------------------
-  // CHAT TYPING
+  // CHAT: SEND MESSAGE
   // --------------------------------------------------
 
-  const stopTyping = () => {
-    clearTimeout(typingTimeoutRef.current);
+  const handleSendMessage = async (event) => {
+    event?.preventDefault();
 
-    const socket = getSocket();
+    const content = message.trim();
 
-    if (socket?.connected && joinReadyRef.current) {
-      socket.emit("chat:typing", {
-        meetingId,
-        isTyping: false,
-      });
-    }
-  };
-
-  const handleChatTyping = (value) => {
-    setMessage(value);
-
-    const socket = getSocket();
-
-    if (!socket?.connected) return;
-
-    socket.emit("chat:typing", {
-      meetingId,
-      isTyping: Boolean(value.trim()),
-    });
-
-    clearTimeout(typingTimeoutRef.current);
-
-    typingTimeoutRef.current = setTimeout(() => {
-      stopTyping();
-    }, 1200);
-  };
-
-  // --------------------------------------------------
-  // SEND / REPLY / EDIT CHAT
-  // --------------------------------------------------
-
-  const submitChatAction = async (event) => {
-    event.preventDefault();
-
-    if (sendingMessage || chatDisabled) return;
-
-    const content = (
-      editingMessageId ? editContent : message
-    ).trim();
-
-    if (!content) return;
+    if (!content || sendingMessage || chatDisabled) return;
 
     try {
       setSendingMessage(true);
 
-      if (editingMessageId) {
-        await meetingService.editMessage(
-          meetingId,
-          editingMessageId,
-          content
-        );
+      const payload = {
+        content,
+        meetingId,
+        ...(replyingTo
+          ? { replyTo: getId(replyingTo) }
+          : {}),
+      };
 
-        setEditingMessageId(null);
-        setEditContent("");
-      } else if (replyingTo) {
-        await meetingService.replyToMessage(
-          meetingId,
-          replyingTo._id,
-          content
-        );
+      const response =
+        await meetingService.sendMessage(meetingId, payload);
 
-        setMessage("");
-        setReplyingTo(null);
-        stopTyping();
-      } else {
-        const response = await meetingService.sendMessage(
-          meetingId,
-          content
-        );
+      const sentMessage =
+        response.message || response.data?.message;
 
-        const sentMessage = response.message;
+      if (sentMessage) {
+        setMessages((previous) => {
+          const sentId = getId(sentMessage);
 
-        if (sentMessage) {
-          setMessages((previous) => {
-            const exists = previous.some(
-              (item) => String(item._id) === String(sentMessage._id)
-            );
+          if (
+            sentId &&
+            previous.some((item) => getId(item) === sentId)
+          ) {
+            return previous;
+          }
 
-            return exists
-              ? previous
-              : [...previous, sentMessage];
-          });
-        }
+          return [...previous, sentMessage];
+        });
+      }
 
-        setMessage("");
-        stopTyping();
+      setMessage("");
+      setReplyingTo(null);
+
+      const socket = getSocket();
+
+      if (socket?.connected) {
+        socket.emit("typing:stop", { meetingId });
       }
     } catch (error) {
-      alert(
+      console.error("Message send failed:", error);
+
+      setParticipantActionError(
         error.response?.data?.message ||
           "Unable to send message."
       );
@@ -1148,134 +837,209 @@ export default function MeetingRoomPage() {
     }
   };
 
-  const handleReply = (msg) => {
-    if (msg.isDeleted) return;
-
-    setReplyingTo(msg);
-    setEditingMessageId(null);
-    setEditContent("");
-  };
-
-  const handleEdit = (msg) => {
-    if (
-      msg.isDeleted ||
-      getId(msg.sender) !== currentUserId
-    ) {
-      return;
-    }
-
-    setEditingMessageId(msg._id);
-    setEditContent(msg.content || "");
-    setReplyingTo(null);
-  };
-
-  const cancelChatAction = () => {
-    setReplyingTo(null);
-    setEditingMessageId(null);
-    setEditContent("");
-  };
-
-  const handleDeleteMessage = async (msg) => {
-    if (
-      msg.isDeleted ||
-      getId(msg.sender) !== currentUserId
-    ) {
-      return;
-    }
-
-    if (!window.confirm("Delete this message?")) return;
-
-    try {
-      await meetingService.deleteMessage(
-        meetingId,
-        msg._id
-      );
-    } catch (error) {
-      alert(
-        error.response?.data?.message ||
-          "Unable to delete message."
-      );
-    }
-  };
-
   // --------------------------------------------------
-  // LOAD OLDER MESSAGES
+  // CHAT: LOAD OLDER MESSAGES
   // --------------------------------------------------
 
   const loadOlderMessages = async () => {
-    if (loadingOlderMessages || !hasMoreMessages) return;
-
-    const container = messageListRef.current;
-
-    const oldHeight = container?.scrollHeight || 0;
-    const oldTop = container?.scrollTop || 0;
+    if (!hasMoreMessages || loadingOlderMessages) return;
 
     try {
       setLoadingOlderMessages(true);
 
       const nextPage = messagePage + 1;
 
-      const response = await meetingService.getMessages(
-        meetingId,
-        nextPage,
-        50
-      );
+      const response =
+        await meetingService.getMessages(
+          meetingId,
+          nextPage,
+          50
+        );
 
       const olderMessages = response.messages || [];
 
       setMessages((previous) => {
         const existingIds = new Set(
-          previous.map((item) => String(item._id))
+          previous.map((item) => getId(item))
         );
 
         const uniqueOlder = olderMessages.filter(
-          (item) => !existingIds.has(String(item._id))
+          (item) => !existingIds.has(getId(item))
         );
 
         return [...uniqueOlder, ...previous];
       });
 
-      setMessagePage(response.pagination?.page || nextPage);
-
+      setMessagePage(nextPage);
       setHasMoreMessages(
         response.pagination?.hasMore || false
       );
-
-      requestAnimationFrame(() => {
-        if (container) {
-          container.scrollTop =
-            container.scrollHeight - oldHeight + oldTop;
-        }
-      });
     } catch (error) {
-      alert(
-        error.response?.data?.message ||
-          "Unable to load older messages."
-      );
+      console.error("Unable to load older messages:", error);
     } finally {
       setLoadingOlderMessages(false);
     }
   };
 
   // --------------------------------------------------
-  // RAISE HAND
+  // CHAT: TYPING INDICATOR
   // --------------------------------------------------
 
-  const toggleHand = async () => {
+  const handleMessageInput = (value) => {
+    setMessage(value);
+
+    const socket = getSocket();
+
+    if (!socket?.connected || chatDisabled) return;
+
+    socket.emit("typing:start", { meetingId });
+
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+    }
+
+    typingTimeoutRef.current = setTimeout(() => {
+      socket.emit("typing:stop", { meetingId });
+    }, 1500);
+  };
+
+  // --------------------------------------------------
+  // CHAT: EDIT MESSAGE
+  // --------------------------------------------------
+
+  const handleEditMessage = async (messageId) => {
+    const content = editContent.trim();
+
+    if (!content) return;
+
     try {
+      const response =
+        await meetingService.updateMessage(
+          meetingId,
+          messageId,
+          { content }
+        );
+
+      const updatedMessage =
+        response.message || response.data?.message;
+
+      setMessages((previous) =>
+        previous.map((item) =>
+          getId(item) === messageId
+            ? { ...item, ...(updatedMessage || { content }) }
+            : item
+        )
+      );
+
+      setEditingMessageId(null);
+      setEditContent("");
+    } catch (error) {
+      console.error("Message update failed:", error);
+
+      setParticipantActionError(
+        error.response?.data?.message ||
+          "Unable to update message."
+      );
+    }
+  };
+
+  // --------------------------------------------------
+  // CHAT: DELETE MESSAGE
+  // --------------------------------------------------
+
+  const handleDeleteMessage = async (messageId, deleteForEveryone = false) => {
+    try {
+      await meetingService.deleteMessage(
+        meetingId,
+        messageId,
+        { deleteForEveryone }
+      );
+
+      setMessages((previous) =>
+        previous.filter((item) => getId(item) !== messageId)
+      );
+    } catch (error) {
+      console.error("Message deletion failed:", error);
+
+      setParticipantActionError(
+        error.response?.data?.message ||
+          "Unable to delete message."
+      );
+    }
+  };
+
+
+  // --------------------------------------------------
+  // RAISE / LOWER HAND
+  // --------------------------------------------------
+
+  const handleToggleHand = async () => {
+    try {
+      const socket = getSocket();
+
+      if (!socket?.connected) {
+        throw new Error("Connection unavailable. Please try again.");
+      }
+
       const nextState = !handRaised;
 
-      await meetingService.updateParticipantStatus(
-        meetingId,
-        { isHandRaised: nextState }
+      socket.emit(
+        nextState ? "hand:raise" : "hand:lower",
+        { meetingId }
       );
 
       setHandRaised(nextState);
-    } catch (error) {
-      alert(
-        error.response?.data?.message ||
-          "Unable to update hand status."
+
+      setParticipantRecords((previous) =>
+        previous.map((item) =>
+          getId(item.user || item) === currentUserId
+            ? { ...item, isHandRaised: nextState }
+            : item
+        )
       );
+    } catch (error) {
+      setParticipantActionError(
+        error.message || "Unable to update hand status."
+      );
+    }
+  };
+
+  // --------------------------------------------------
+  // HOST: ADMIT / REJECT PARTICIPANTS
+  // --------------------------------------------------
+
+  const handleWaitingAction = async (participantId, action) => {
+    if (!participantId || waitingActionId) return;
+
+    try {
+      setWaitingActionId(participantId);
+      setWaitingActionError("");
+
+      if (action === "admit") {
+        await meetingService.admitParticipant(
+          meetingId,
+          participantId
+        );
+      } else {
+        await meetingService.rejectParticipant(
+          meetingId,
+          participantId
+        );
+      }
+
+      setWaitingParticipants((previous) =>
+        previous.filter(
+          (item) =>
+            getId(item.user || item) !== participantId
+        )
+      );
+    } catch (error) {
+      setWaitingActionError(
+        error.response?.data?.message ||
+          "Unable to update waiting participant."
+      );
+    } finally {
+      setWaitingActionId("");
     }
   };
 
@@ -1283,27 +1047,21 @@ export default function MeetingRoomPage() {
   // HOST: MUTE PARTICIPANT
   // --------------------------------------------------
 
-  const handleMuteParticipant = async (participantRecord) => {
-    if (
-      !isHost ||
-      !participantRecord?._id ||
-      participantActionId
-    ) {
-      return;
-    }
+  const handleMuteParticipant = async (participantId) => {
+    if (!participantId || participantActionId) return;
 
     try {
+      setParticipantActionId(participantId);
       setParticipantActionError("");
-      setParticipantActionId(String(participantRecord._id));
 
       await meetingService.muteParticipant(
         meetingId,
-        participantRecord._id
+        participantId
       );
 
       setParticipantRecords((previous) =>
         previous.map((item) =>
-          String(item._id) === String(participantRecord._id)
+          getId(item.user || item) === participantId
             ? { ...item, isMuted: true }
             : item
         )
@@ -1322,40 +1080,31 @@ export default function MeetingRoomPage() {
   // HOST: REMOVE PARTICIPANT
   // --------------------------------------------------
 
-  const handleRemoveParticipant = async (participantRecord) => {
-    if (
-      !isHost ||
-      !participantRecord?._id ||
-      participantActionId
-    ) {
-      return;
-    }
+  const handleRemoveParticipant = async (participantId) => {
+    if (!participantId || participantActionId) return;
 
-    const participantName =
-      participantRecord.user?.name || "this participant";
+    const confirmed = window.confirm(
+      "Are you sure you want to remove this participant?"
+    );
 
-    if (
-      !window.confirm(
-        `Remove ${participantName} from this meeting?`
-      )
-    ) {
-      return;
-    }
+    if (!confirmed) return;
 
     try {
+      setParticipantActionId(participantId);
       setParticipantActionError("");
-      setParticipantActionId(String(participantRecord._id));
 
       await meetingService.removeParticipant(
         meetingId,
-        participantRecord._id
+        participantId
       );
 
       setParticipantRecords((previous) =>
         previous.filter(
-          (item) => String(item._id) !== String(participantRecord._id)
+          (item) => getId(item.user || item) !== participantId
         )
       );
+
+      setPermissionPanelId("");
     } catch (error) {
       setParticipantActionError(
         error.response?.data?.message ||
@@ -1367,47 +1116,49 @@ export default function MeetingRoomPage() {
   };
 
   // --------------------------------------------------
-  // HOST: UPDATE PERMISSIONS
+  // HOST: UPDATE PARTICIPANT PERMISSIONS
   // --------------------------------------------------
 
-  const handlePermissionChange = async (
-    participantRecord,
+  const handleUpdatePermission = async (
+    participantId,
     permission,
     value
   ) => {
-    if (!isHost || !participantRecord?._id) return;
+    if (!participantId || participantActionId) return;
 
     try {
+      setParticipantActionId(participantId);
       setParticipantActionError("");
-      setParticipantActionId(String(participantRecord._id));
 
-      const response =
-        await meetingService.updateParticipantPermissions(
-          meetingId,
-          participantRecord._id,
-          { [permission]: value }
-        );
+      const permissions = {
+        ...(participantRecords.find(
+          (item) =>
+            getId(item.user || item) === participantId
+        )?.permissions || {}),
+        [permission]: value,
+      };
 
-      if (response.participant) {
-        setParticipantRecords((previous) =>
-          previous.map((item) =>
-            String(item._id) === String(participantRecord._id)
-              ? response.participant
-              : item
-          )
-        );
+      await meetingService.updateParticipantPermissions(
+        meetingId,
+        participantId,
+        permissions
+      );
 
-        if (
-          getId(response.participant.user) === currentUserId &&
-          response.participant.permissions
-        ) {
-          syncPermissions(response.participant.permissions);
-        }
+      setParticipantRecords((previous) =>
+        previous.map((item) =>
+          getId(item.user || item) === participantId
+            ? { ...item, permissions }
+            : item
+        )
+      );
+
+      if (participantId === currentUserId) {
+        await syncPermissions(permissions);
       }
     } catch (error) {
       setParticipantActionError(
         error.response?.data?.message ||
-          "Unable to update participant permission."
+          "Unable to update permissions."
       );
     } finally {
       setParticipantActionId("");
@@ -1415,253 +1166,326 @@ export default function MeetingRoomPage() {
   };
 
   // --------------------------------------------------
-  // END / LEAVE MEETING
+  // SCREEN SHARING
   // --------------------------------------------------
 
-  const handleMeetingAction = async () => {
-    if (leaving || actionStartedRef.current) return;
+  const handleScreenShare = async () => {
+    if (screenShareLoading) return;
+
+    try {
+      setScreenShareLoading(true);
+      setScreenShareError("");
+
+      if (!myPermissions.canShareScreen) {
+        throw new Error(
+          "The host has disabled screen sharing for you."
+        );
+      }
+
+      await toggleScreenShare();
+    } catch (error) {
+      console.error("Screen sharing failed:", error);
+
+      setScreenShareError(
+        error.message || "Unable to share your screen."
+      );
+    } finally {
+      setScreenShareLoading(false);
+    }
+  };
+
+  // --------------------------------------------------
+  // COPY MEETING LINK
+  // --------------------------------------------------
+
+  const handleCopyMeetingLink = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        `${window.location.origin}/meeting/${meetingId}`
+      );
+    } catch (error) {
+      console.error("Copy meeting link failed:", error);
+    }
+  };
+
+  // --------------------------------------------------
+  // LEAVE MEETING
+  // --------------------------------------------------
+
+  const handleLeaveMeeting = async () => {
+    if (leaving) return;
+
+    try {
+      setLeaving(true);
+
+      joinReadyRef.current = false;
+      setJoinReady(false);
+
+      const socket = getSocket();
+
+      if (socket?.connected) {
+        socket.emit("meeting:leave", { meetingId });
+      }
+
+      await disconnectFromRoom();
+
+      router.push("/dashboard");
+    } catch (error) {
+      console.error("Leave meeting failed:", error);
+
+      router.push("/dashboard");
+    } finally {
+      setLeaving(false);
+    }
+  };
+
+  // --------------------------------------------------
+  // END MEETING FOR EVERYONE
+  // --------------------------------------------------
+
+  const handleEndMeeting = async () => {
+    if (leaving || !isHost) return;
 
     const confirmed = window.confirm(
-      isHost
-        ? "End this meeting for everyone?"
-        : "Are you sure you want to leave this meeting?"
+      "End this meeting for everyone?"
     );
 
     if (!confirmed) return;
 
-    actionStartedRef.current = true;
-    setLeaving(true);
-
     try {
-      if (isScreenSharing && room) {
-        try {
-          await room.localParticipant.setScreenShareEnabled(false);
-        } catch (error) {
-          console.warn(
-            "Could not stop screen sharing:",
-            error
-          );
-        }
-      }
+      setLeaving(true);
 
-      if (isHost) {
-        await meetingService.endMeeting(meetingId);
-      } else {
-        await meetingService.leaveMeeting(meetingId);
-      }
+      await meetingService.endMeeting(meetingId);
+
+      meetingEndedRef.current = true;
+      joinReadyRef.current = false;
+      setJoinReady(false);
 
       const socket = getSocket();
 
-      if (socket?.connected && joinReadyRef.current) {
-        socket.emit("meeting:leave", { meetingId });
+      if (socket?.connected) {
+        socket.emit("meeting:end", { meetingId });
       }
-
-      stopTyping();
 
       await disconnectFromRoom();
 
-      joinReadyRef.current = false;
-
-      router.replace("/dashboard");
+      router.push("/dashboard");
     } catch (error) {
-      actionStartedRef.current = false;
-      setLeaving(false);
+      console.error("End meeting failed:", error);
 
-      alert(
+      setMeetingError(
         error.response?.data?.message ||
-          error.message ||
-          "Unable to complete meeting action."
+          "Unable to end the meeting."
       );
+
+      setLeaving(false);
     }
   };
 
   // --------------------------------------------------
-  // COPY MEETING CODE
+  // AUTO SCROLL CHAT
   // --------------------------------------------------
 
-  const copyMeetingId = async () => {
-    try {
-      await navigator.clipboard.writeText(meetingCode);
-      alert("Meeting code copied!");
-    } catch {
-      alert("Unable to copy meeting code.");
+  useEffect(() => {
+    if (activePanel === "chat") {
+      chatEndRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "end",
+      });
     }
+  }, [messages, activePanel]);
+
+  // --------------------------------------------------
+  // CLEANUP TYPING TIMER
+  // --------------------------------------------------
+
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // --------------------------------------------------
+  // PARTICIPANTS: LIVEKIT + DATABASE
+  // --------------------------------------------------
+
+  const participants = useMemo(() => {
+    const liveParticipants = [];
+
+    if (localParticipant) {
+      liveParticipants.push({
+        participant: localParticipant,
+        isLocal: true,
+      });
+    }
+
+    remoteParticipants?.forEach((participant) => {
+      liveParticipants.push({
+        participant,
+        isLocal: false,
+      });
+    });
+
+    return liveParticipants;
+  }, [localParticipant, remoteParticipants]);
+
+  // --------------------------------------------------
+  // PARTICIPANT COUNT
+  // --------------------------------------------------
+
+  const participantCount = Math.max(
+    participants.length,
+    participantRecords.length
+  );
+
+  // --------------------------------------------------
+  // MEETING DISPLAY DETAILS
+  // --------------------------------------------------
+
+  const meetingTitle =
+    meeting?.title ||
+    meeting?.name ||
+    "MeetFlow Meeting";
+
+  const meetingCode =
+    meeting?.meetingCode ||
+    meeting?.code ||
+    meetingId;
+
+  const isMeetingConnected =
+    isConnected && joinReady && !isWaiting;
+
+  // --------------------------------------------------
+  // MESSAGE HELPERS
+  // --------------------------------------------------
+
+  const getMessageSender = (item) =>
+    item?.sender || item?.user || {};
+
+  const getMessageContent = (item) =>
+    item?.content || item?.message || "";
+
+  const isMyMessage = (item) =>
+    getId(getMessageSender(item)) === currentUserId;
+
+  const getParticipantName = (item) => {
+    const person = item?.user || item?.participant || item;
+
+    return (
+      person?.name ||
+      person?.fullName ||
+      person?.email ||
+      "Participant"
+    );
   };
 
+  const getParticipantInitial = (item) =>
+    getParticipantName(item).charAt(0).toUpperCase();
+
+  const getMessageTime = (item) =>
+    formatTime(item?.createdAt || item?.timestamp);
+
   // --------------------------------------------------
-  // WAITING SCREEN
+  // UI: LOADING
   // --------------------------------------------------
 
-  if (meetingLoading) {
+  if (meetingLoading || isConnecting) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#090D18] text-white">
-        <div className="text-center">
-          <Loader2
-            size={38}
-            className="mx-auto animate-spin text-[#8FAFE0]"
-          />
-
-          <p className="mt-4 text-sm text-gray-300">
-            Preparing your meeting...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (isWaiting && !waitingRejected) {
-    return (
-      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#090D18] px-5 text-white">
-        <div className="pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full bg-[#315A9B]/20 blur-[100px]" />
-
-        <div className="pointer-events-none absolute -bottom-32 -right-32 h-80 w-80 rounded-full bg-[#142B55]/40 blur-[100px]" />
-
-        <motion.div
-          initial={{ opacity: 0, y: 20, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          className="relative w-full max-w-md rounded-3xl border border-white/10 bg-[#151C2C]/90 p-8 text-center shadow-2xl backdrop-blur-xl"
-        >
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border border-[#8FAFE0]/20 bg-[#315A9B]/15">
-            <Clock
-              size={36}
-              className="animate-pulse text-[#8FAFE0]"
-            />
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#090D18] px-4 text-white">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#142B55]">
+            <Loader2 className="h-7 w-7 animate-spin text-blue-300" />
           </div>
 
-          <h1 className="mt-7 text-2xl font-bold">
-            Asking to join...
-          </h1>
+          <div>
+            <h2 className="text-lg font-semibold">
+              Connecting to MeetFlow
+            </h2>
 
-          <p className="mt-3 text-sm leading-6 text-gray-400">
-            {waitingMessage}
-          </p>
-
-          <div className="mt-7 rounded-xl border border-white/10 bg-white/[0.04] p-4">
-            <div className="flex items-center justify-center gap-2 text-sm text-gray-300">
-              <ShieldCheck
-                size={17}
-                className="text-[#8FAFE0]"
-              />
-              Waiting for host approval
-            </div>
-
-            <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <motion.div
-                className="h-full rounded-full bg-[#527DBA]"
-                animate={{ x: ["-100%", "100%"] }}
-                transition={{
-                  duration: 1.5,
-                  repeat: Infinity,
-                  ease: "linear",
-                }}
-                style={{ width: "45%" }}
-              />
-            </div>
+            <p className="mt-1 text-sm text-slate-400">
+              Preparing your meeting room...
+            </p>
           </div>
-
-          <p className="mt-6 text-xs text-gray-500">
-            Keep this page open. You will enter automatically
-            when the host admits you.
-          </p>
-
-          <button
-            onClick={() => router.replace("/dashboard")}
-            className="mt-7 w-full rounded-xl border border-white/10 px-5 py-3 text-sm font-semibold text-gray-300 transition hover:bg-white/10"
-          >
-            Cancel and return
-          </button>
-        </motion.div>
-      </div>
-    );
-  }
-
-  // --------------------------------------------------
-  // REJECTED SCREEN
-  // --------------------------------------------------
-
-  if (waitingRejected) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#090D18] px-5 text-white">
-        <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#151C2C] p-8 text-center">
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-500/10">
-            <UserRoundX
-              size={36}
-              className="text-red-400"
-            />
-          </div>
-
-          <h1 className="mt-6 text-2xl font-bold">
-            Request declined
-          </h1>
-
-          <p className="mt-3 text-sm leading-6 text-gray-400">
-            {waitingMessage}
-          </p>
-
-          <button
-            onClick={() => router.replace("/dashboard")}
-            className="mt-7 w-full rounded-xl bg-[#315A9B] px-5 py-3 text-sm font-semibold transition hover:bg-[#426EAF]"
-          >
-            Back to Dashboard
-          </button>
         </div>
       </div>
     );
   }
 
   // --------------------------------------------------
-  // LOADING LIVEKIT
-  // --------------------------------------------------
-
-  if (
-    !joinReady ||
-    isConnecting ||
-    (!isConnected && !liveKitError && !meetingError)
-  ) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#090D18] text-white">
-        <div className="text-center">
-          <Loader2
-            size={38}
-            className="mx-auto animate-spin text-[#8FAFE0]"
-          />
-
-          <p className="mt-4 text-sm text-gray-300">
-            Connecting to MeetFlow...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // --------------------------------------------------
-  // ERROR
+  // UI: MEETING ERROR
   // --------------------------------------------------
 
   if (meetingError || liveKitError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#090D18] px-5 text-white">
-        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#151C2C] p-7 text-center">
-          <AlertCircle
-            size={42}
-            className="mx-auto text-red-400"
-          />
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#090D18] px-4 text-white">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#111827] p-6 text-center">
+          <AlertCircle className="mx-auto h-12 w-12 text-red-400" />
 
-          <h2 className="mt-4 text-xl font-bold">
-            Unable to join meeting
+          <h2 className="mt-4 text-xl font-semibold">
+            Unable to open meeting
           </h2>
 
-          <p className="mt-2 break-words text-sm text-gray-400">
+          <p className="mt-2 text-sm text-slate-400">
             {meetingError || liveKitError}
           </p>
 
           <button
             onClick={() => router.push("/dashboard")}
-            className="mt-6 rounded-xl bg-[#315A9B] px-6 py-3 text-sm font-semibold hover:bg-[#426EAF]"
+            className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-500"
           >
             Back to Dashboard
           </button>
         </div>
+      </div>
+    );
+  }
+
+  // --------------------------------------------------
+  // UI: WAITING ROOM
+  // --------------------------------------------------
+
+  if (isWaiting || waitingRejected) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#090D18] px-4 text-white">
+        <motion.div
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-md rounded-3xl border border-white/10 bg-[#111827] p-7 text-center shadow-2xl"
+        >
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#142B55]">
+            {waitingRejected ? (
+              <UserRoundX className="h-8 w-8 text-red-400" />
+            ) : (
+              <Clock className="h-8 w-8 animate-pulse text-blue-300" />
+            )}
+          </div>
+
+          <h1 className="mt-5 text-2xl font-bold">
+            {waitingRejected
+              ? "Request not approved"
+              : "Waiting for host"}
+          </h1>
+
+          <p className="mt-3 text-sm leading-6 text-slate-400">
+            {waitingMessage}
+          </p>
+
+          {!waitingRejected && (
+            <div className="mt-5 flex items-center justify-center gap-2 text-sm text-blue-300">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Waiting for admission...
+            </div>
+          )}
+
+          <button
+            onClick={() => router.push("/dashboard")}
+            className="mt-7 w-full rounded-xl border border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold transition hover:bg-white/10"
+          >
+            Return to Dashboard
+          </button>
+        </motion.div>
       </div>
     );
   }
@@ -1671,71 +1495,58 @@ export default function MeetingRoomPage() {
   // --------------------------------------------------
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#090D18] text-white">
+    <div className="flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-[#090D18] text-white">
 
       {/* HEADER */}
-
-      <header className="flex h-[68px] shrink-0 items-center justify-between border-b border-white/10 px-4 sm:px-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#315A9B] font-extrabold">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-3 sm:h-[68px] sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#142B55] font-bold text-blue-200">
             M
           </div>
 
-          <div>
-            <h1 className="text-sm font-bold sm:text-base">
-              MeetFlow
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-semibold sm:text-base">
+              {meetingTitle}
             </h1>
 
-            <p className="text-[10px] text-gray-400">
-              Live video meeting
-            </p>
+            <div className="flex items-center gap-2 text-[11px] text-slate-400 sm:text-xs">
+              <span className={`h-2 w-2 rounded-full ${socketConnected ? "bg-emerald-400" : "bg-yellow-400"}`} />
+              {socketConnected ? "Connected" : "Reconnecting"}
+              <span>•</span>
+              <span>{participantCount} participants</span>
+            </div>
           </div>
         </div>
 
-        <div className="hidden items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-2 sm:flex">
-          <ShieldCheck
-            size={16}
-            className={
-              socketConnected
-                ? "text-green-400"
-                : "text-yellow-400"
-            }
-          />
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            onClick={handleCopyMeetingLink}
+            className="flex h-9 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-medium transition hover:bg-white/10"
+          >
+            <Copy className="h-4 w-4" />
+            <span className="hidden sm:inline">Copy link</span>
+          </button>
 
-          <span className="text-xs text-gray-300">
-            {socketConnected ? "Connected" : "Reconnecting..."}
-          </span>
-        </div>
-
-        <button
-          onClick={copyMeetingId}
-          className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300 hover:bg-white/10"
-        >
-          <span className="hidden sm:inline">
+          <span className="hidden rounded-lg bg-[#142B55] px-3 py-2 text-xs font-medium text-blue-200 sm:block">
             {meetingCode}
           </span>
-          <Copy size={14} />
-        </button>
+        </div>
       </header>
 
-      {/* MAIN */}
+      {/* MAIN CONTENT */}
+      <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* VIDEO AREA */}
+        <section className="flex min-w-0 flex-1 flex-col p-2 sm:p-5">
 
-        <main className="flex min-w-0 flex-1 flex-col p-3 sm:p-5">
-
-          {/* MEETING INFORMATION */}
-
-          <div className="mb-4 flex items-center justify-between gap-3">
+          {/* MEETING INFO */}
+          <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold sm:text-lg">
-                {meeting?.title || "MeetFlow Meeting"}
+              <h2 className="text-sm font-semibold sm:text-base">
+                Meeting room
               </h2>
-
-              <p className="mt-1 text-[11px] text-gray-400">
-                {participants.length} participants · {meetingCode}
-                {isHost ? " · Host" : ""}
-                {isScreenSharing ? " · Sharing screen" : ""}
+              <p className="text-[11px] text-slate-500 sm:text-xs">
+                Connect and collaborate in real time
               </p>
             </div>
 
@@ -1747,138 +1558,215 @@ export default function MeetingRoomPage() {
                     : "participants"
                 )
               }
-              className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-xs text-gray-300 hover:bg-white/10 lg:hidden"
+              className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs transition hover:bg-white/10"
             >
-              <Users size={15} />
-              {participants.length}
+              <Users className="h-4 w-4" />
+              <span>{participantCount}</span>
             </button>
           </div>
 
           {/* VIDEO GRID */}
-
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {participants.map(({ participant, isLocal }) => (
-                <motion.div
-                  key={participant.identity}
-                  initial={{ opacity: 0, scale: 0.97 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                >
-                  <VideoTile
-                    participant={participant}
-                    isLocal={isLocal}
-                    isMicEnabled={
-                      isLocal
-                        ? isMicEnabled
-                        : participant.isMicrophoneEnabled
-                    }
-                    isCameraEnabled={
-                      isLocal
-                        ? isCameraEnabled
-                        : participant.isCameraEnabled
-                    }
-                  />
-                </motion.div>
-              ))}
-
-              {participants.length === 0 && (
-                <div className="flex min-h-[250px] items-center justify-center rounded-2xl border border-white/10 bg-[#151C2C] text-sm text-gray-400">
-                  Waiting for participants...
+          <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+            {participants.length === 0 ? (
+              <div className="flex h-full min-h-[200px] items-center justify-center rounded-2xl border border-white/10 bg-[#111827]">
+                <div className="text-center">
+                  <Users className="mx-auto h-10 w-10 text-slate-500" />
+                  <p className="mt-3 text-sm text-slate-400">
+                    Waiting for participants...
+                  </p>
                 </div>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div
+                className={`mx-auto grid w-full gap-2 sm:gap-3 ${
+                  participants.length > 1
+                    ? "grid-cols-2 sm:grid-cols-2 xl:grid-cols-3"
+                    : "grid-cols-1 max-w-[520px]"
+                }`}
+              >
+                {participants.map(({ participant, isLocal }) => {
+                  const participantId = getId(participant.identity);
+
+                  const record = participantRecords.find(
+                    (item) =>
+                      getId(item.user || item) === participantId
+                  );
+
+                  const participantName =
+                    participant.name ||
+                    record?.user?.name ||
+                    (isLocal ? "You" : "Participant");
+
+                  return (
+                    <div
+                      key={participant.sid || participant.identity}
+                      className="relative min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-[#111827]"
+                    >
+                      <VideoTile
+                        participant={participant}
+                        isLocal={isLocal}
+                      />
+
+                      <div className="absolute bottom-2 left-2 flex max-w-[85%] items-center gap-2 rounded-lg bg-black/65 px-2 py-1.5 backdrop-blur">
+                        <span className="truncate text-[10px] font-medium sm:text-xs">
+                          {isLocal ? "You" : participantName}
+                        </span>
+
+                        {record?.isHandRaised && (
+                          <Hand className="h-3.5 w-3.5 shrink-0 text-yellow-300" />
+                        )}
+
+                        {participant.isMicrophoneEnabled === false && (
+                          <MicOff className="h-3.5 w-3.5 shrink-0 text-red-400" />
+                        )}
+                      </div>
+
+                      {isHost && !isLocal && (
+                        <button
+                          onClick={() =>
+                            setPermissionPanelId(
+                              permissionPanelId === participantId
+                                ? ""
+                                : participantId
+                            )
+                          }
+                          className="absolute right-2 top-2 rounded-lg bg-black/65 p-2 text-white backdrop-blur transition hover:bg-black"
+                          title="Participant settings"
+                        >
+                          <Settings2 className="h-4 w-4" />
+                        </button>
+                      )}
+
+                      {permissionPanelId === participantId && isHost && (
+                        <div className="absolute right-2 top-12 z-20 w-56 rounded-xl border border-white/10 bg-[#111827] p-3 shadow-xl">
+                          <p className="mb-3 text-xs font-semibold">
+                            Participant controls
+                          </p>
+
+                          <button
+                            onClick={() =>
+                              handleMuteParticipant(participantId)
+                            }
+                            disabled={participantActionId === participantId}
+                            className="mb-2 flex w-full items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-left text-xs hover:bg-white/10 disabled:opacity-50"
+                          >
+                            <VolumeX className="h-4 w-4" />
+                            Mute participant
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              handleRemoveParticipant(participantId)
+                            }
+                            disabled={participantActionId === participantId}
+                            className="flex w-full items-center gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-left text-xs text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                          >
+                            <UserX className="h-4 w-4" />
+                            Remove participant
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* CONTROLS */}
+          {/* ERROR MESSAGES */}
+          {(screenShareError || participantActionError) && (
+            <div className="mt-2 flex shrink-0 items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span className="flex-1">
+                {screenShareError || participantActionError}
+              </span>
+              <button
+                onClick={() => {
+                  setScreenShareError("");
+                  setParticipantActionError("");
+                }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
 
-          <div className="relative mt-4 flex shrink-0 items-center justify-center gap-2 sm:gap-3">
+          {/* MEETING CONTROLS */}
+          <div className="relative mt-3 flex shrink-0 items-center justify-center gap-2 border-t border-white/10 pt-3 sm:gap-3">
 
+            {/* MICROPHONE */}
             <button
               onClick={toggleMicrophone}
-              disabled={!isMicEnabled && !myPermissions.canUnmute}
-              title={
+              disabled={!myPermissions.canUnmute && !isMicEnabled}
+              title="Microphone"
+              className={`flex h-11 w-11 items-center justify-center rounded-full transition sm:h-12 sm:w-12 ${
                 isMicEnabled
-                  ? "Turn microphone off"
-                  : myPermissions.canUnmute
-                    ? "Turn microphone on"
-                    : "Host disabled your microphone"
-              }
-              className={`flex h-12 w-12 items-center justify-center rounded-2xl transition sm:h-14 sm:w-14 ${
-                isMicEnabled
-                  ? "bg-[#202A3B] hover:bg-[#2B374C]"
+                  ? "bg-[#1B2A42] hover:bg-[#263C5D]"
                   : "bg-red-500 hover:bg-red-600"
-              }`}
+              } disabled:cursor-not-allowed disabled:opacity-40`}
             >
               {isMicEnabled ? (
-                <Mic size={20} />
+                <Mic className="h-5 w-5" />
               ) : (
-                <MicOff size={20} />
+                <MicOff className="h-5 w-5" />
               )}
             </button>
 
+            {/* CAMERA */}
             <button
               onClick={toggleCamera}
-              disabled={!isCameraEnabled && !myPermissions.canEnableVideo}
-              title={
+              disabled={!myPermissions.canEnableVideo && !isCameraEnabled}
+              title="Camera"
+              className={`flex h-11 w-11 items-center justify-center rounded-full transition sm:h-12 sm:w-12 ${
                 isCameraEnabled
-                  ? "Turn camera off"
-                  : myPermissions.canEnableVideo
-                    ? "Turn camera on"
-                    : "Host disabled your camera"
-              }
-              className={`flex h-12 w-12 items-center justify-center rounded-2xl transition sm:h-14 sm:w-14 ${
-                isCameraEnabled
-                  ? "bg-[#202A3B] hover:bg-[#2B374C]"
+                  ? "bg-[#1B2A42] hover:bg-[#263C5D]"
                   : "bg-red-500 hover:bg-red-600"
-              }`}
+              } disabled:cursor-not-allowed disabled:opacity-40`}
             >
               {isCameraEnabled ? (
-                <Video size={20} />
+                <Video className="h-5 w-5" />
               ) : (
-                <VideoOff size={20} />
+                <VideoOff className="h-5 w-5" />
               )}
             </button>
 
+            {/* SCREEN SHARE */}
             <button
               onClick={handleScreenShare}
               disabled={
-                !isConnected ||
                 screenShareLoading ||
                 !myPermissions.canShareScreen
               }
-              title={
+              title="Share screen"
+              className={`hidden h-12 w-12 items-center justify-center rounded-full transition sm:flex ${
                 isScreenSharing
-                  ? "Stop screen sharing"
-                  : "Share screen"
-              }
-              className={`flex h-12 w-12 items-center justify-center rounded-2xl transition sm:h-14 sm:w-14 ${
-                isScreenSharing
-                  ? "bg-[#315A9B]"
-                  : "bg-[#202A3B] hover:bg-[#2B374C]"
-              } disabled:cursor-not-allowed disabled:opacity-50`}
+                  ? "bg-blue-600 hover:bg-blue-500"
+                  : "bg-[#1B2A42] hover:bg-[#263C5D]"
+              } disabled:cursor-not-allowed disabled:opacity-40`}
             >
               {screenShareLoading ? (
-                <Loader2 size={20} className="animate-spin" />
+                <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
-                <MonitorUp size={20} />
+                <MonitorUp className="h-5 w-5" />
               )}
             </button>
 
+            {/* CHAT */}
             <button
               onClick={() =>
                 setActivePanel(activePanel === "chat" ? "" : "chat")
               }
-              title="Meeting chat"
-              disabled={chatDisabled}
-              className={`flex h-12 w-12 items-center justify-center rounded-2xl transition sm:h-14 sm:w-14 ${
+              title="Chat"
+              className={`flex h-11 w-11 items-center justify-center rounded-full transition sm:h-12 sm:w-12 ${
                 activePanel === "chat"
-                  ? "bg-[#315A9B]"
-                  : "bg-[#202A3B] hover:bg-[#2B374C]"
-              } disabled:cursor-not-allowed disabled:opacity-40`}
+                  ? "bg-blue-600"
+                  : "bg-[#1B2A42] hover:bg-[#263C5D]"
+              }`}
             >
-              <MessageSquare size={20} />
+              <MessageSquare className="h-5 w-5" />
             </button>
 
+            {/* PARTICIPANTS */}
             <button
               onClick={() =>
                 setActivePanel(
@@ -1888,101 +1776,98 @@ export default function MeetingRoomPage() {
                 )
               }
               title="Participants"
-              className={`hidden h-12 w-12 items-center justify-center rounded-2xl transition sm:flex sm:h-14 sm:w-14 ${
+              className={`hidden h-12 w-12 items-center justify-center rounded-full transition sm:flex ${
                 activePanel === "participants"
-                  ? "bg-[#315A9B]"
-                  : "bg-[#202A3B] hover:bg-[#2B374C]"
+                  ? "bg-blue-600"
+                  : "bg-[#1B2A42] hover:bg-[#263C5D]"
               }`}
             >
-              <Users size={20} />
+              <Users className="h-5 w-5" />
             </button>
 
+            {/* RAISE HAND */}
             <button
-              onClick={toggleHand}
-              title={handRaised ? "Lower hand" : "Raise hand"}
-              className={`hidden h-12 w-12 items-center justify-center rounded-2xl transition sm:flex sm:h-14 sm:w-14 ${
+              onClick={handleToggleHand}
+              title="Raise hand"
+              className={`flex h-11 w-11 items-center justify-center rounded-full transition sm:h-12 sm:w-12 ${
                 handRaised
-                  ? "bg-[#315A9B]"
-                  : "bg-[#202A3B] hover:bg-[#2B374C]"
+                  ? "bg-yellow-500 text-black"
+                  : "bg-[#1B2A42] hover:bg-[#263C5D]"
               }`}
             >
-              <Hand size={20} />
+              <Hand className="h-5 w-5" />
             </button>
 
+            {/* LEAVE / END */}
             <button
-              onClick={handleMeetingAction}
+              onClick={isHost ? handleEndMeeting : handleLeaveMeeting}
               disabled={leaving}
-              title={
-                isHost
-                  ? "End meeting for everyone"
-                  : "Leave meeting"
-              }
-              className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-red-600 px-4 transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 sm:h-14 sm:px-5"
+              title={isHost ? "End meeting" : "Leave meeting"}
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-red-600 transition hover:bg-red-700 disabled:opacity-50 sm:h-12 sm:w-12"
             >
               {leaving ? (
-                <Loader2 size={18} className="animate-spin" />
+                <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
-                <PhoneOff size={19} />
+                <PhoneOff className="h-5 w-5" />
               )}
-
-              <span className="text-[11px] font-bold sm:text-xs">
-                {isHost ? "End Meeting" : "Leave"}
-              </span>
             </button>
-
-            {screenShareError && (
-              <p className="absolute bottom-16 left-1/2 z-10 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-red-500/15 px-3 py-2 text-center text-xs text-red-300">
-                {screenShareError}
-              </p>
-            )}
           </div>
-        </main>
+
+          <p className="mt-2 shrink-0 text-center text-[10px] text-slate-500">
+            {isHost ? "You are the meeting host" : "Meeting in progress"}
+          </p>
+        </section>
 
         {/* SIDE PANEL */}
-
         <AnimatePresence>
           {activePanel && (
             <>
-              <button
-                aria-label="Close side panel"
+              {/* MOBILE BACKDROP */}
+              <motion.button
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 onClick={() => setActivePanel("")}
-                className="fixed inset-0 z-20 bg-black/40 lg:hidden"
+                className="fixed inset-0 z-30 bg-black/60 sm:hidden"
+                aria-label="Close panel"
               />
 
               <motion.aside
-                initial={{ x: 320, opacity: 0 }}
+                initial={{ x: 350, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
-                exit={{ x: 320, opacity: 0 }}
-                className="fixed bottom-0 right-0 top-0 z-30 flex w-[min(88vw,360px)] flex-col border-l border-white/10 bg-[#111827] lg:relative lg:z-10 lg:w-[330px]"
+                exit={{ x: 350, opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="fixed bottom-0 right-0 top-0 z-40 flex w-[min(90vw,380px)] flex-col border-l border-white/10 bg-[#101827] shadow-2xl sm:relative sm:z-10 sm:w-[350px]"
               >
-                <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-white/10 px-5">
-                  <h3 className="font-bold">
+
+                {/* PANEL HEADER */}
+                <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4">
+                  <h2 className="text-sm font-semibold">
                     {activePanel === "chat"
-                      ? "Meeting Chat"
+                      ? "Meeting chat"
                       : "Participants"}
-                  </h3>
+                  </h2>
 
                   <button
                     onClick={() => setActivePanel("")}
-                    className="rounded-lg p-2 text-gray-400 hover:bg-white/10"
+                    className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
                   >
-                    <X size={18} />
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
 
                 {/* CHAT PANEL */}
-
-                {activePanel === "chat" ? (
+                {activePanel === "chat" && (
                   <>
                     <div
                       ref={messageListRef}
-                      className="flex-1 space-y-5 overflow-y-auto p-4"
+                      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
                     >
                       {hasMoreMessages && (
                         <button
                           onClick={loadOlderMessages}
                           disabled={loadingOlderMessages}
-                          className="w-full rounded-lg bg-white/5 py-2 text-xs text-gray-400 hover:bg-white/10 disabled:opacity-50"
+                          className="mx-auto rounded-lg bg-white/5 px-3 py-2 text-xs text-blue-300 hover:bg-white/10 disabled:opacity-50"
                         >
                           {loadingOlderMessages
                             ? "Loading..."
@@ -1990,316 +1875,413 @@ export default function MeetingRoomPage() {
                         </button>
                       )}
 
-                      {messages.length === 0 && (
-                        <p className="py-10 text-center text-xs text-gray-500">
-                          No messages yet. Start the conversation!
-                        </p>
-                      )}
+                      {messages.length === 0 ? (
+                        <div className="flex flex-1 flex-col items-center justify-center text-center">
+                          <MessageSquare className="h-9 w-9 text-slate-600" />
+                          <p className="mt-3 text-sm text-slate-400">
+                            No messages yet
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Start the conversation.
+                          </p>
+                        </div>
+                      ) : (
+                        messages.map((item) => {
+                          const sender = getMessageSender(item);
+                          const mine = isMyMessage(item);
+                          const messageId = getId(item);
 
-                      {messages.map((msg, index) => {
-                        const senderName =
-                          msg.sender?.name || "Participant";
-
-                        const isOwnMessage =
-                          getId(msg.sender) === currentUserId;
-
-                        return (
-                          <div
-                            key={msg._id || index}
-                            className="group"
-                          >
-                            {msg.replyTo && (
-                              <div className="mb-1 rounded-lg border-l-2 border-[#8FAFE0] bg-white/5 px-3 py-2 text-xs">
-                                <p className="font-semibold text-[#8FAFE0]">
-                                  {msg.replyTo.sender?.name ||
-                                    "Participant"}
-                                </p>
-
-                                <p className="mt-1 break-words text-gray-400">
-                                  {msg.replyTo.isDeleted
-                                    ? "This message was deleted"
-                                    : msg.replyTo.content}
-                                </p>
-                              </div>
-                            )}
-
-                            <div className="mb-1 flex items-center justify-between gap-2">
-                              <div className="flex min-w-0 items-center gap-2">
-                                <span className="truncate text-xs font-semibold text-[#8FAFE0]">
-                                  {isOwnMessage
+                          return (
+                            <div
+                              key={messageId}
+                              className={`flex flex-col ${
+                                mine ? "items-end" : "items-start"
+                              }`}
+                            >
+                              <div className="mb-1 flex items-center gap-2 text-[10px] text-slate-500">
+                                <span>
+                                  {mine
                                     ? "You"
-                                    : senderName}
+                                    : sender.name || "Participant"}
                                 </span>
+                                <span>{getMessageTime(item)}</span>
+                              </div>
 
-                                <span className="text-[10px] text-gray-500">
-                                  {formatTime(msg.createdAt)}
-                                </span>
+                              <div
+                                className={`max-w-[90%] rounded-2xl px-3 py-2.5 text-sm ${
+                                  mine
+                                    ? "rounded-br-sm bg-blue-600 text-white"
+                                    : "rounded-bl-sm bg-white/5 text-slate-200"
+                                }`}
+                              >
+                                {item.replyTo && (
+                                  <div className="mb-2 rounded-lg border-l-2 border-blue-300 bg-black/10 px-2 py-1 text-[10px] opacity-80">
+                                    Reply to previous message
+                                  </div>
+                                )}
 
-                                {msg.isEdited && (
-                                  <span className="text-[10px] text-gray-500">
-                                    edited
-                                  </span>
+                                {editingMessageId === messageId ? (
+                                  <div className="min-w-[170px]">
+                                    <textarea
+                                      value={editContent}
+                                      onChange={(event) =>
+                                        setEditContent(event.target.value)
+                                      }
+                                      className="w-full resize-none rounded-lg bg-black/20 p-2 text-xs outline-none"
+                                      rows={3}
+                                    />
+
+                                    <div className="mt-2 flex justify-end gap-2">
+                                      <button
+                                        onClick={() => {
+                                          setEditingMessageId(null);
+                                          setEditContent("");
+                                        }}
+                                        className="text-xs"
+                                      >
+                                        Cancel
+                                      </button>
+
+                                      <button
+                                        onClick={() =>
+                                          handleEditMessage(messageId)
+                                        }
+                                        className="text-xs font-semibold"
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <p className="whitespace-pre-wrap break-words">
+                                    {getMessageContent(item)}
+                                  </p>
                                 )}
                               </div>
 
-                              {!msg.isDeleted && (
-                                <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleReply(msg)}
-                                    title="Reply"
-                                    className="rounded p-1 text-gray-400 hover:bg-white/10 hover:text-white"
-                                  >
-                                    <Reply size={13} />
-                                  </button>
+                              <div className="mt-1 flex items-center gap-2">
+                                <button
+                                  onClick={() => setReplyingTo(item)}
+                                  className="rounded-md p-1 text-slate-500 hover:bg-white/10 hover:text-white"
+                                  title="Reply"
+                                >
+                                  <Reply className="h-3.5 w-3.5" />
+                                </button>
 
-                                  {isOwnMessage && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleEdit(msg)}
-                                        title="Edit message"
-                                        className="rounded p-1 text-gray-400 hover:bg-white/10 hover:text-white"
-                                      >
-                                        <Pencil size={13} />
-                                      </button>
+                                {mine && (
+                                  <>
+                                    <button
+                                      onClick={() => {
+                                        setEditingMessageId(messageId);
+                                        setEditContent(
+                                          getMessageContent(item)
+                                        );
+                                      }}
+                                      className="rounded-md p-1 text-slate-500 hover:bg-white/10 hover:text-white"
+                                      title="Edit"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
 
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleDeleteMessage(msg)
-                                        }
-                                        title="Delete message"
-                                        className="rounded p-1 text-gray-400 hover:bg-red-500/10 hover:text-red-400"
-                                      >
-                                        <Trash2 size={13} />
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              )}
+                                    <button
+                                      onClick={() =>
+                                        handleDeleteMessage(messageId)
+                                      }
+                                      className="rounded-md p-1 text-slate-500 hover:bg-red-500/10 hover:text-red-400"
+                                      title="Delete"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             </div>
-
-                            <div
-                              className={`rounded-xl px-3 py-2 text-sm ${
-                                isOwnMessage
-                                  ? "bg-[#233B61] text-white"
-                                  : "bg-white/5 text-gray-200"
-                              }`}
-                            >
-                              {msg.isDeleted ? (
-                                <span className="italic text-gray-500">
-                                  This message was deleted
-                                </span>
-                              ) : (
-                                <p className="whitespace-pre-wrap break-words">
-                                  {msg.content}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })
+                      )}
 
                       {typingUsers.length > 0 && (
-                        <p className="text-xs italic text-gray-500">
-                          Someone is typing...
+                        <p className="text-xs text-blue-300">
+                          {typingUsers
+                            .map((item) => item.name || "Someone")
+                            .join(", ")}{" "}
+                          typing...
                         </p>
                       )}
 
                       <div ref={chatEndRef} />
                     </div>
 
-                    {chatDisabled ? (
-                      <div className="border-t border-white/10 p-4 text-center text-xs text-gray-500">
-                        Chat is disabled for you in this meeting.
+                    {/* REPLY PREVIEW */}
+                    {replyingTo && (
+                      <div className="mx-3 mb-2 flex items-center justify-between rounded-xl bg-white/5 p-3">
+                        <div className="min-w-0">
+                          <p className="text-[10px] text-blue-300">
+                            Replying to{" "}
+                            {getMessageSender(replyingTo).name || "message"}
+                          </p>
+                          <p className="truncate text-xs text-slate-400">
+                            {getMessageContent(replyingTo)}
+                          </p>
+                        </div>
+
+                        <button
+                          onClick={() => setReplyingTo(null)}
+                          className="ml-2 text-slate-400 hover:text-white"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
                       </div>
-                    ) : (
-                      <>
-                        {(replyingTo || editingMessageId) && (
-                          <div className="mx-4 mb-2 flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-2">
-                            <div className="min-w-0">
-                              <p className="text-[10px] font-semibold text-[#8FAFE0]">
-                                {editingMessageId
-                                  ? "Editing message"
-                                  : `Replying to ${
-                                      replyingTo?.sender?.name ||
-                                      "Participant"
-                                    }`}
+                    )}
+
+                    {/* CHAT INPUT */}
+                    <form
+                      onSubmit={handleSendMessage}
+                      className="flex shrink-0 items-center gap-2 border-t border-white/10 p-3"
+                    >
+                      <input
+                        value={message}
+                        onChange={(event) =>
+                          handleMessageInput(event.target.value)
+                        }
+                        disabled={chatDisabled}
+                        placeholder={
+                          chatDisabled
+                            ? "Chat is disabled"
+                            : "Write a message..."
+                        }
+                        className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-sm outline-none placeholder:text-slate-500 focus:border-blue-500 disabled:opacity-50"
+                      />
+
+                      <button
+                        type="submit"
+                        disabled={
+                          sendingMessage ||
+                          !message.trim() ||
+                          chatDisabled
+                        }
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 transition hover:bg-blue-500 disabled:opacity-40"
+                      >
+                        {sendingMessage ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Send className="h-4 w-4" />
+                        )}
+                      </button>
+                    </form>
+                  </>
+                )}
+
+                {/* PARTICIPANTS PANEL */}
+                {activePanel === "participants" && (
+                  <div className="min-h-0 flex-1 overflow-y-auto p-4">
+
+                    <div className="mb-4 flex items-center justify-between">
+                      <span className="text-xs text-slate-400">
+                        In this meeting
+                      </span>
+
+                      <span className="rounded-lg bg-white/5 px-2 py-1 text-xs">
+                        {participantRecords.length}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {participantRecords.map((item) => {
+                        const person = item.user || item;
+                        const participantId = getId(person);
+                        const isCurrentUser =
+                          participantId === currentUserId;
+
+                        return (
+                          <div
+                            key={participantId}
+                            className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.03] p-3"
+                          >
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1B355F] text-sm font-semibold text-blue-200">
+                              {getParticipantInitial(item)}
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-medium">
+                                {getParticipantName(item)}
+                                {isCurrentUser && " (You)"}
                               </p>
 
-                              <p className="truncate text-xs text-gray-400">
-                                {editingMessageId
-                                  ? editContent
-                                  : replyingTo?.content}
+                              <p className="mt-1 text-[10px] text-slate-500">
+                                {item.role === "host"
+                                  ? "Host"
+                                  : item.role === "co-host"
+                                    ? "Co-host"
+                                    : "Participant"}
                               </p>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={cancelChatAction}
-                              className="ml-2 rounded p-1 text-gray-400 hover:bg-white/10"
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        )}
+                            <div className="flex items-center gap-1">
+                              {item.isHandRaised && (
+                                <Hand className="h-4 w-4 text-yellow-300" />
+                              )}
 
-                        <form
-                          onSubmit={submitChatAction}
-                          className="flex shrink-0 gap-2 border-t border-white/10 p-4"
-                        >
-                          <input
-                            value={
-                              editingMessageId
-                                ? editContent
-                                : message
-                            }
-                            onChange={(event) => {
-                              if (editingMessageId) {
-                                setEditContent(event.target.value);
-                              } else {
-                                handleChatTyping(event.target.value);
-                              }
-                            }}
-                            placeholder={
-                              editingMessageId
-                                ? "Edit your message..."
-                                : replyingTo
-                                  ? "Write your reply..."
-                                  : "Type a message..."
-                            }
-                            maxLength={2000}
-                            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-sm outline-none placeholder:text-gray-500 focus:border-[#315A9B]"
-                          />
+                              {item.isMuted && (
+                                <MicOff className="h-4 w-4 text-red-400" />
+                              )}
+
+                              {isHost && !isCurrentUser && (
+                                <button
+                                  onClick={() =>
+                                    setPermissionPanelId(
+                                      permissionPanelId === participantId
+                                        ? ""
+                                        : participantId
+                                    )
+                                  }
+                                  className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
+                                  title="Permissions"
+                                >
+                                  <Settings2 className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+
+                            {permissionPanelId === participantId &&
+                              isHost &&
+                              !isCurrentUser && (
+                                <div className="absolute" />
+                              )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* PARTICIPANT PERMISSIONS */}
+                    {isHost &&
+                      permissionPanelId &&
+                      participantRecords.some(
+                        (item) =>
+                          getId(item.user || item) === permissionPanelId
+                      ) && (
+                        <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                          <h3 className="mb-3 text-xs font-semibold">
+                            Participant permissions
+                          </h3>
+
+                          {[
+                            ["canUnmute", "Allow microphone"],
+                            ["canEnableVideo", "Allow camera"],
+                            ["canShareScreen", "Allow screen sharing"],
+                            ["canSendChat", "Allow chat"],
+                          ].map(([permission, label]) => {
+                            const target = participantRecords.find(
+                              (item) =>
+                                getId(item.user || item) ===
+                                permissionPanelId
+                            );
+
+                            const enabled =
+                              target?.permissions?.[permission] !== false;
+
+                            return (
+                              <label
+                                key={permission}
+                                className="flex items-center justify-between gap-3 border-b border-white/5 py-3 last:border-0"
+                              >
+                                <span className="text-xs text-slate-300">
+                                  {label}
+                                </span>
+
+                                <input
+                                  type="checkbox"
+                                  checked={enabled}
+                                  disabled={
+                                    participantActionId ===
+                                    permissionPanelId
+                                  }
+                                  onChange={(event) =>
+                                    handleUpdatePermission(
+                                      permissionPanelId,
+                                      permission,
+                                      event.target.checked
+                                    )
+                                  }
+                                  className="h-4 w-4 accent-blue-500"
+                                />
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                    {/* WAITING ROOM */}
+                    {isHost && (
+                      <div className="mt-6 border-t border-white/10 pt-4">
+                        <div className="mb-3 flex items-center justify-between">
+                          <h3 className="text-xs font-semibold">
+                            Waiting room
+                          </h3>
 
                           <button
-                            type="submit"
-                            disabled={
-                              !(
-                                editingMessageId
-                                  ? editContent
-                                  : message
-                              ).trim() || sendingMessage
-                            }
-                            className="rounded-xl bg-[#315A9B] px-3 text-white hover:bg-[#426EAF] disabled:opacity-50"
+                            onClick={refreshWaitingParticipants}
+                            className="text-[10px] text-blue-300 hover:text-blue-200"
                           >
-                            {sendingMessage ? (
-                              <Loader2
-                                size={17}
-                                className="animate-spin"
-                              />
-                            ) : (
-                              <Send size={17} />
-                            )}
+                            Refresh
                           </button>
-                        </form>
-                      </>
-                    )}
-                  </>
-                ) : (
-
-                  /* PARTICIPANTS PANEL */
-
-                  <div className="flex-1 overflow-y-auto p-4">
-
-                    {/* WAITING ROOM SECTION - HOST ONLY */}
-
-                    {isHost && (
-                      <div className="mb-6">
-                        <div className="mb-3 flex items-center justify-between">
-                          <p className="text-xs font-bold uppercase tracking-wider text-[#8FAFE0]">
-                            Waiting to join
-                          </p>
-
-                          <span className="rounded-full bg-[#315A9B]/20 px-2.5 py-1 text-xs font-bold text-[#8FAFE0]">
-                            {waitingParticipants.length}
-                          </span>
                         </div>
 
                         {waitingActionError && (
-                          <p className="mb-3 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                          <p className="mb-3 text-xs text-red-300">
                             {waitingActionError}
                           </p>
                         )}
 
                         {waitingParticipants.length === 0 ? (
-                          <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-4 text-center">
-                            <Clock
-                              size={23}
-                              className="mx-auto text-gray-500"
-                            />
-
-                            <p className="mt-2 text-xs text-gray-500">
-                              No one is waiting right now.
-                            </p>
-                          </div>
+                          <p className="text-xs text-slate-500">
+                            No one is waiting.
+                          </p>
                         ) : (
-                          <div className="space-y-3">
+                          <div className="space-y-2">
                             {waitingParticipants.map((item) => {
-                              const isBusy =
-                                waitingActionId === String(item._id);
-
-                              const participantName =
-                                item.user?.name ||
-                                item.user?.email ||
-                                "Guest";
+                              const person = item.user || item;
+                              const participantId = getId(person);
 
                               return (
                                 <div
-                                  key={item._id}
-                                  className="rounded-xl border border-[#315A9B]/30 bg-[#315A9B]/10 p-3"
+                                  key={participantId}
+                                  className="rounded-xl bg-white/5 p-3"
                                 >
-                                  <div className="flex items-center gap-3">
-                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#315A9B] text-xs font-bold">
-                                      {participantName
-                                        .split(" ")
-                                        .map((part) => part[0])
-                                        .join("")
-                                        .slice(0, 2)
-                                        .toUpperCase()}
-                                    </div>
+                                  <p className="mb-3 truncate text-xs font-medium">
+                                    {getParticipantName(item)}
+                                  </p>
 
-                                    <div className="min-w-0 flex-1">
-                                      <p className="truncate text-sm font-semibold">
-                                        {participantName}
-                                      </p>
-
-                                      <p className="mt-1 text-[10px] text-gray-400">
-                                        Waiting for approval
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  <div className="mt-3 grid grid-cols-2 gap-2">
+                                  <div className="flex gap-2">
                                     <button
-                                      type="button"
                                       onClick={() =>
-                                        handleAdmitParticipant(item)
+                                        handleWaitingAction(
+                                          participantId,
+                                          "admit"
+                                        )
                                       }
-                                      disabled={isBusy}
-                                      className="flex items-center justify-center gap-2 rounded-lg bg-[#315A9B] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#426EAF] disabled:opacity-50"
+                                      disabled={
+                                        waitingActionId === participantId
+                                      }
+                                      className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2 py-2 text-xs hover:bg-blue-500 disabled:opacity-50"
                                     >
-                                      {isBusy ? (
-                                        <Loader2
-                                          size={14}
-                                          className="animate-spin"
-                                        />
-                                      ) : (
-                                        <Check size={14} />
-                                      )}
+                                      <Check className="h-3.5 w-3.5" />
                                       Admit
                                     </button>
 
                                     <button
-                                      type="button"
                                       onClick={() =>
-                                        handleRejectParticipant(item)
+                                        handleWaitingAction(
+                                          participantId,
+                                          "reject"
+                                        )
                                       }
-                                      disabled={isBusy}
-                                      className="flex items-center justify-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
+                                      disabled={
+                                        waitingActionId === participantId
+                                      }
+                                      className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-red-500/10 px-2 py-2 text-xs text-red-300 hover:bg-red-500/20 disabled:opacity-50"
                                     >
-                                      <X size={14} />
+                                      <X className="h-3.5 w-3.5" />
                                       Reject
                                     </button>
                                   </div>
@@ -2308,245 +2290,15 @@ export default function MeetingRoomPage() {
                             })}
                           </div>
                         )}
-
-                        <div className="my-5 border-t border-white/10" />
                       </div>
                     )}
-
-                    {/* JOINED PARTICIPANTS */}
-
-                    <p className="mb-4 text-xs font-semibold text-gray-400">
-                      IN THIS MEETING ({participants.length})
-                    </p>
-
-                    {participantActionError && (
-                      <p className="mb-3 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                        {participantActionError}
-                      </p>
-                    )}
-
-                    <div className="space-y-4">
-                      {participants.map(({ participant, isLocal }) => {
-                        const participantRecord = participantRecords.find(
-                          (item) =>
-                            getId(item.user) ===
-                            String(participant.identity)
-                        );
-
-                        const permissions =
-                          participantRecord?.permissions || {};
-
-                        const isPermissionPanelOpen =
-                          permissionPanelId ===
-                          String(participantRecord?._id || "");
-
-                        const isBusy =
-                          participantActionId ===
-                          String(participantRecord?._id || "");
-
-                        const canManage =
-                          isHost &&
-                          !isLocal &&
-                          participantRecord &&
-                          !["host", "co-host"].includes(
-                            participantRecord.role
-                          );
-
-                        return (
-                          <div
-                            key={participant.identity}
-                            className="rounded-xl border border-white/10 bg-white/[0.03] p-3"
-                          >
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="flex min-w-0 items-center gap-3">
-                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#315A9B] to-[#142B55] text-xs font-bold">
-                                  {(participant.name ||
-                                    participant.identity)
-                                    .split(" ")
-                                    .map((part) => part[0])
-                                    .join("")
-                                    .slice(0, 2)
-                                    .toUpperCase()}
-                                </div>
-
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold">
-                                    {participant.name ||
-                                      participant.identity}
-                                    {isLocal ? " (You)" : ""}
-                                  </p>
-
-                                  <div className="mt-1 flex flex-wrap items-center gap-2">
-                                    {isLocal && isHost && (
-                                      <span className="text-[10px] text-[#8FAFE0]">
-                                        Meeting host
-                                      </span>
-                                    )}
-
-                                    {participantRecord?.isHandRaised && (
-                                      <span className="inline-flex items-center gap-1 text-[10px] text-amber-300">
-                                        <Hand size={11} />
-                                        Hand raised
-                                      </span>
-                                    )}
-
-                                    {participantRecord?.role ===
-                                      "co-host" && (
-                                      <span className="text-[10px] text-[#8FAFE0]">
-                                        Co-host
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex shrink-0 items-center gap-2">
-                                {(
-                                  isLocal
-                                    ? !isMicEnabled
-                                    : !participant.isMicrophoneEnabled
-                                ) ? (
-                                  <MicOff
-                                    size={15}
-                                    className="text-red-400"
-                                  />
-                                ) : (
-                                  <Mic
-                                    size={15}
-                                    className="text-gray-400"
-                                  />
-                                )}
-
-                                {canManage && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleMuteParticipant(
-                                          participantRecord
-                                        )
-                                      }
-                                      disabled={
-                                        isBusy ||
-                                        participantRecord.isMuted
-                                      }
-                                      title={
-                                        participantRecord.isMuted
-                                          ? "Already muted"
-                                          : "Mute participant"
-                                      }
-                                      className="rounded-lg p-2 text-gray-300 transition hover:bg-white/10 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
-                                    >
-                                      {isBusy ? (
-                                        <Loader2
-                                          size={15}
-                                          className="animate-spin"
-                                        />
-                                      ) : (
-                                        <VolumeX size={15} />
-                                      )}
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleRemoveParticipant(
-                                          participantRecord
-                                        )
-                                      }
-                                      disabled={isBusy}
-                                      title="Remove participant"
-                                      className="rounded-lg p-2 text-gray-300 transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-40"
-                                    >
-                                      <UserX size={15} />
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPermissionPanelId(
-                                          isPermissionPanelOpen
-                                            ? ""
-                                            : String(
-                                                participantRecord._id
-                                              )
-                                        )
-                                      }
-                                      title="Manage permissions"
-                                      className={`rounded-lg p-2 transition hover:bg-white/10 ${
-                                        isPermissionPanelOpen
-                                          ? "text-[#8FAFE0]"
-                                          : "text-gray-300"
-                                      }`}
-                                    >
-                                      <Settings2 size={15} />
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
-                            {canManage &&
-                              isPermissionPanelOpen && (
-                                <div className="mt-3 space-y-3 border-t border-white/10 pt-3">
-                                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                                    Participant permissions
-                                  </p>
-
-                                  {[
-                                    [
-                                      "canUnmute",
-                                      "Allow microphone",
-                                    ],
-                                    [
-                                      "canEnableVideo",
-                                      "Allow camera",
-                                    ],
-                                    [
-                                      "canShareScreen",
-                                      "Allow screen sharing",
-                                    ],
-                                    [
-                                      "canSendChat",
-                                      "Allow chat messages",
-                                    ],
-                                  ].map(([key, label]) => (
-                                    <label
-                                      key={key}
-                                      className="flex cursor-pointer items-center justify-between gap-3 text-xs text-gray-300"
-                                    >
-                                      <span>{label}</span>
-
-                                      <input
-                                        type="checkbox"
-                                        checked={
-                                          permissions[key] !== false
-                                        }
-                                        disabled={isBusy}
-                                        onChange={(event) =>
-                                          handlePermissionChange(
-                                            participantRecord,
-                                            key,
-                                            event.target.checked
-                                          )
-                                        }
-                                        className="h-4 w-4 accent-[#527DBA]"
-                                      />
-                                    </label>
-                                  ))}
-                                </div>
-                              )}
-                          </div>
-                        );
-                      })}
-                    </div>
                   </div>
                 )}
               </motion.aside>
             </>
           )}
         </AnimatePresence>
-      </div>
+      </main>
     </div>
   );
 }
