@@ -34,6 +34,10 @@ import {
 } from "./middleware/errorMiddleware.js";
 
 const app = express();
+
+// Required for Render reverse proxy and express-rate-limit
+app.set("trust proxy", 1);
+
 const server = http.createServer(app);
 
 const PORT = Number(process.env.PORT) || 7000;
