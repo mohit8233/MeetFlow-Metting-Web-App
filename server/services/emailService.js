@@ -54,16 +54,23 @@ export const sendEmail = async ({
     const transporter = createTransporter();
 
     const info = await transporter.sendMail({
-      from:
-        process.env.EMAIL_FROM ||
-        process.env.EMAIL_USER,
+      from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
       to,
       subject,
       text,
       html,
     });
 
-    console.log("Email sent:", info.messageId);
+    console.log("========== EMAIL DELIVERY REPORT ==========");
+    console.log("Message ID:", info.messageId);
+    console.log("Accepted:", info.accepted);
+    console.log("Rejected:", info.rejected);
+    console.log("SMTP Response:", info.response);
+    console.log("============================================");
+
+    if (!info.accepted || info.accepted.length === 0) {
+      throw new Error("Email recipient was not accepted by SMTP server");
+    }
 
     return info;
   } catch (error) {
