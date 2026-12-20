@@ -76,19 +76,46 @@ const meetingService = {
   },
 
   // LiveKit token with unique device identity
-  getLiveKitToken: async (meetingId, deviceId) => {
-    const { data } = await api.get(
-      `/meetings/${meetingId}/livekit-token`,
-      {
-        params: {
-          deviceId,
-        },
-      }
+getLiveKitToken: async (meetingId, deviceId) => {
+  let validDeviceId = deviceId;
+
+  if (
+    typeof validDeviceId !== "string" ||
+    !/^[A-Za-z0-9_-]{8,100}$/.test(validDeviceId)
+  ) {
+    if (typeof window === "undefined") {
+      throw new Error("Device ID is not available");
+    }
+
+    validDeviceId = sessionStorage.getItem(
+      "meetflow-livekit-device-id"
     );
 
-    return data;
-  },
+    if (
+      !validDeviceId ||
+      !/^[A-Za-z0-9_-]{8,100}$/.test(validDeviceId)
+    ) {
+      validDeviceId =
+        typeof crypto !== "undefined" &&
+        typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `device_${Date.now()}_${Math.random()
+              .toString(36)
+              .slice(2, 12)}`;
 
+      sessionStorage.setItem(
+        "meetflow-livekit-device-id",
+        validDeviceId
+      );
+    }
+  }
+
+  const { data } = await api.get(
+    `/meetings/${meetingId}/livekit-token?deviceId=${encodeURIComponent(validDeviceId)}`
+  );
+
+  return data;
+},
   // Participants
   getParticipants: async (meetingId) => {
     const { data } = await api.get(`/participants/${meetingId}`);
