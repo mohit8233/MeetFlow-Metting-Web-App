@@ -18,11 +18,13 @@ import {
 const getCookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  sameSite: "lax",
+  sameSite:
+    process.env.NODE_ENV === "production"
+      ? "none"
+      : "lax",
   path: "/api/auth",
   maxAge: 7 * 24 * 60 * 60 * 1000,
 });
-
 const sendAuthResponse = (res, user, accessToken) => {
   return res.status(200).json({
     success: true,
@@ -268,8 +270,10 @@ export const refreshAccessToken = async (req, res, next) => {
     res.clearCookie("meetflowRefreshToken", {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/api/auth",
+      sameSite:
+  process.env.NODE_ENV === "production"
+    ? "none"
+    : "lax",
     });
 
     return res.status(401).json({
