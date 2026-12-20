@@ -1,8 +1,8 @@
 
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -13,16 +13,29 @@ import {
   Users,
   Loader2,
   AlertCircle,
+  Link2,
 } from "lucide-react";
 
 import meetingService from "@/services/meetingService";
 
 export default function JoinMeetingPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [meetingCode, setMeetingCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  // Read meeting code from shared URL query.
+  useEffect(() => {
+    const code = searchParams.get("code");
+
+    if (code) {
+      setMeetingCode(
+        code.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "")
+      );
+    }
+  }, [searchParams]);
 
   const handleJoin = async (e) => {
     e.preventDefault();
@@ -42,20 +55,24 @@ export default function JoinMeetingPage() {
     try {
       const response = await meetingService.joinMeeting(code);
 
-      if (!response.success || !response.meeting?._id) {
+      const meetingId =
+        response?.meeting?._id ||
+        response?.meeting?.id;
+
+      if (!response?.success || !meetingId) {
         throw new Error(
-          response.message || "Unable to join meeting."
+          response?.message || "Unable to join meeting."
         );
       }
 
-      router.push(`/meeting/${response.meeting._id}`);
+      router.push(`/meeting/${meetingId}`);
     } catch (err) {
       setError(
         err.response?.data?.message ||
           err.message ||
           "Unable to join meeting. Please try again."
       );
-    } finally {
+
       setLoading(false);
     }
   };
@@ -72,14 +89,9 @@ export default function JoinMeetingPage() {
 
   return (
     <div className="min-h-screen bg-white text-[#101522]">
-
       {/* Navbar */}
       <header className="flex h-20 items-center justify-between border-b border-gray-100 px-5 sm:px-10">
-
-        <Link
-          href="/"
-          className="flex items-center gap-3"
-        >
+        <Link href="/" className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#142B55] text-white">
             <Video size={21} />
           </div>
@@ -100,9 +112,7 @@ export default function JoinMeetingPage() {
 
       {/* Main */}
       <main className="flex min-h-[calc(100vh-80px)] items-center justify-center overflow-hidden px-5 py-12">
-
         <div className="grid w-full max-w-5xl items-center gap-12 lg:grid-cols-2">
-
           {/* Left section */}
           <motion.div
             initial={{ opacity: 0, x: -25 }}
@@ -126,7 +136,7 @@ export default function JoinMeetingPage() {
             <p className="mt-6 max-w-md text-base leading-7 text-gray-500">
               Join your team, friends or colleagues in a
               secure video meeting. Enter the meeting code
-              and get connected.
+              or open an invitation link to get connected.
             </p>
 
             <div className="mt-10 flex items-center gap-4 rounded-2xl border border-gray-100 bg-gray-50 p-5">
@@ -162,8 +172,8 @@ export default function JoinMeetingPage() {
               </h2>
 
               <p className="mt-3 text-sm leading-6 text-gray-500">
-                Enter the meeting code shared with you
-                to join the conversation.
+                Enter the meeting code or use the invitation
+                link shared with you.
               </p>
             </div>
 
@@ -226,7 +236,12 @@ export default function JoinMeetingPage() {
               </div>
             </form>
 
-            <p className="mt-7 text-center text-sm text-gray-500">
+            <div className="mt-6 flex items-center justify-center gap-2 text-xs text-gray-400">
+              <Link2 size={14} />
+              Invitation links can also be opened directly.
+            </div>
+
+            <p className="mt-5 text-center text-sm text-gray-500">
               Want to create your own meeting?{" "}
               <Link
                 href="/dashboard"

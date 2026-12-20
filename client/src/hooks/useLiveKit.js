@@ -18,6 +18,33 @@ const DEFAULT_PERMISSIONS = {
   canSendChat: true,
 };
 
+// One unique LiveKit identity per browser tab/device session.
+const getDeviceId = () => {
+  if (typeof window === "undefined") {
+    return "server";
+  }
+
+  const storageKey = "meetflow-livekit-device-id";
+
+  try {
+    let deviceId = sessionStorage.getItem(storageKey);
+
+    if (!deviceId) {
+      deviceId =
+        typeof crypto !== "undefined" &&
+        typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+      sessionStorage.setItem(storageKey, deviceId);
+    }
+
+    return deviceId;
+  } catch {
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+};
+
 export default function useLiveKit(meetingId) {
   const roomRef = useRef(null);
   const mountedRef = useRef(false);
@@ -37,7 +64,7 @@ export default function useLiveKit(meetingId) {
   const [remoteParticipants, setRemoteParticipants] = useState([]);
   const [error, setError] = useState("");
 
-  // Update remote participants
+  // Refresh remote participant references and track states.
   const updateParticipants = useCallback((activeRoom) => {
     if (!activeRoom) return;
 
@@ -46,7 +73,18 @@ export default function useLiveKit(meetingId) {
     );
   }, []);
 
-  // Synchronize permissions received from host
+  // Synchronize local participant states.
+  const syncLocalTrackStates = useCallback((activeRoom) => {
+    if (!activeRoom?.localParticipant) return;
+
+    const localParticipant = activeRoom.localParticipant;
+
+    setIsMicEnabled(Boolean(localParticipant.isMicrophoneEnabled));
+    setIsCameraEnabled(Boolean(localParticipant.isCameraEnabled));
+    setIsScreenSharing(Boolean(localParticipant.isScreenShareEnabled));
+  }, []);
+
+  // Synchronize permissions received from host.
   const syncPermissions = useCallback(async (nextPermissions = {}) => {
     const updated = {
       canUnmute: nextPermissions.canUnmute !== false,
@@ -63,41 +101,38 @@ export default function useLiveKit(meetingId) {
     if (!activeRoom?.localParticipant) return;
 
     try {
-      // Disable microphone if host removes permission
+      const localParticipant = activeRoom.localParticipant;
+
       if (
         !updated.canUnmute &&
-        activeRoom.localParticipant.isMicrophoneEnabled
+        localParticipant.isMicrophoneEnabled
       ) {
-        await activeRoom.localParticipant.setMicrophoneEnabled(false);
-        setIsMicEnabled(false);
+        await localParticipant.setMicrophoneEnabled(false);
       }
 
-      // Disable camera if host removes permission
       if (
         !updated.canEnableVideo &&
-        activeRoom.localParticipant.isCameraEnabled
+        localParticipant.isCameraEnabled
       ) {
-        await activeRoom.localParticipant.setCameraEnabled(false);
-        setIsCameraEnabled(false);
+        await localParticipant.setCameraEnabled(false);
       }
 
-      // Stop screen sharing if host removes permission
       if (
         !updated.canShareScreen &&
-        activeRoom.localParticipant.isScreenShareEnabled
+        localParticipant.isScreenShareEnabled
       ) {
-        await activeRoom.localParticipant.setScreenShareEnabled(false);
-        setIsScreenSharing(false);
+        await localParticipant.setScreenShareEnabled(false);
       }
 
+      syncLocalTrackStates(activeRoom);
       setError("");
     } catch (err) {
       console.error("Permission synchronization error:", err);
       setError("Unable to synchronize meeting permissions.");
     }
-  }, []);
+  }, [syncLocalTrackStates]);
 
-  // Connect to LiveKit room
+  // Connect to LiveKit room.
   useEffect(() => {
     mountedRef.current = true;
 
@@ -129,8 +164,13 @@ export default function useLiveKit(meetingId) {
         setIsReconnecting(false);
         setError("");
 
-        const response =
-          await meetingService.getLiveKitToken(meetingId);
+        // Each tab gets its own LiveKit identity.
+        const deviceId = getDeviceId();
+
+        const response = await meetingService.getLiveKitToken(
+          meetingId,
+          deviceId
+        );
 
         if (
           !response?.success ||
@@ -145,16 +185,13 @@ export default function useLiveKit(meetingId) {
 
         if (!isActive()) return;
 
-        // Read permissions from token API response
         const nextPermissions = {
-          canUnmute:
-            response.permissions?.canUnmute !== false,
+          canUnmute: response.permissions?.canUnmute !== false,
           canEnableVideo:
             response.permissions?.canEnableVideo !== false,
           canShareScreen:
             response.permissions?.canShareScreen !== false,
-          canSendChat:
-            response.permissions?.canSendChat !== false,
+          canSendChat: response.permissions?.canSendChat !== false,
         };
 
         permissionsRef.current = nextPermissions;
@@ -183,17 +220,24 @@ export default function useLiveKit(meetingId) {
           }
         };
 
-        // Connected event
+        const refreshLocalTracks = () => {
+          if (isActive()) {
+            syncLocalTrackStates(activeRoom);
+          }
+        };
+
+        // Connection events.
         activeRoom.on(RoomEvent.Connected, () => {
           if (!isActive()) return;
 
           setIsConnected(true);
           setIsReconnecting(false);
           setError("");
+
           refreshParticipants();
+          refreshLocalTracks();
         });
 
-        // Reconnecting event
         activeRoom.on(RoomEvent.Reconnecting, () => {
           if (!isActive()) return;
 
@@ -201,17 +245,17 @@ export default function useLiveKit(meetingId) {
           setIsReconnecting(true);
         });
 
-        // Reconnected event
         activeRoom.on(RoomEvent.Reconnected, () => {
           if (!isActive()) return;
 
           setIsConnected(true);
           setIsReconnecting(false);
           setError("");
+
           refreshParticipants();
+          refreshLocalTracks();
         });
 
-        // Disconnected event
         activeRoom.on(RoomEvent.Disconnected, () => {
           if (!isActive()) return;
 
@@ -223,7 +267,7 @@ export default function useLiveKit(meetingId) {
           setIsScreenSharing(false);
         });
 
-        // Participant events
+        // Participant events.
         activeRoom.on(
           RoomEvent.ParticipantConnected,
           refreshParticipants
@@ -234,6 +278,7 @@ export default function useLiveKit(meetingId) {
           refreshParticipants
         );
 
+        // Track events: remote and local.
         activeRoom.on(
           RoomEvent.TrackSubscribed,
           refreshParticipants
@@ -254,39 +299,46 @@ export default function useLiveKit(meetingId) {
           refreshParticipants
         );
 
-        // Local track published
+        activeRoom.on(
+          RoomEvent.TrackMuted,
+          refreshParticipants
+        );
+
+        activeRoom.on(
+          RoomEvent.TrackUnmuted,
+          refreshParticipants
+        );
+
+        // Local track events.
         activeRoom.on(
           RoomEvent.LocalTrackPublished,
           (publication) => {
             if (!isActive()) return;
 
-            if (
-              publication.source === Track.Source.ScreenShare
-            ) {
+            if (publication.source === Track.Source.ScreenShare) {
               setIsScreenSharing(true);
             }
 
+            refreshLocalTracks();
             refreshParticipants();
           }
         );
 
-        // Local track unpublished
         activeRoom.on(
           RoomEvent.LocalTrackUnpublished,
           (publication) => {
             if (!isActive()) return;
 
-            if (
-              publication.source === Track.Source.ScreenShare
-            ) {
+            if (publication.source === Track.Source.ScreenShare) {
               setIsScreenSharing(false);
             }
 
+            refreshLocalTracks();
             refreshParticipants();
           }
         );
 
-        // Connect
+        // Connect to LiveKit.
         await activeRoom.connect(
           response.serverUrl,
           response.token
@@ -304,57 +356,40 @@ export default function useLiveKit(meetingId) {
         setIsReconnecting(false);
 
         updateParticipants(activeRoom);
+        syncLocalTrackStates(activeRoom);
 
-        // Enable microphone only if permitted
+        // Enable microphone if permitted.
         if (nextPermissions.canUnmute) {
           try {
-            await activeRoom.localParticipant.setMicrophoneEnabled(true);
-
-            if (isActive()) {
-              setIsMicEnabled(true);
-            }
-          } catch (micError) {
-            console.warn(
-              "Microphone permission error:",
-              micError
+            await activeRoom.localParticipant.setMicrophoneEnabled(
+              true
             );
-
-            if (isActive()) {
-              setIsMicEnabled(false);
-            }
+          } catch (micError) {
+            console.warn("Microphone permission error:", micError);
           }
-        } else {
-          setIsMicEnabled(false);
         }
 
-        // Enable camera only if permitted
+        // Enable camera if permitted.
         if (nextPermissions.canEnableVideo) {
           try {
-            await activeRoom.localParticipant.setCameraEnabled(true);
-
-            if (isActive()) {
-              setIsCameraEnabled(true);
-            }
-          } catch (cameraError) {
-            console.warn(
-              "Camera permission error:",
-              cameraError
+            await activeRoom.localParticipant.setCameraEnabled(
+              true
             );
-
-            if (isActive()) {
-              setIsCameraEnabled(false);
-            }
+          } catch (cameraError) {
+            console.warn("Camera permission error:", cameraError);
           }
-        } else {
-          setIsCameraEnabled(false);
+        }
+
+        if (isActive()) {
+          syncLocalTrackStates(activeRoom);
+          updateParticipants(activeRoom);
         }
       } catch (err) {
         console.error("LiveKit connection error:", err);
 
         if (isActive()) {
           setError(
-            err?.message ||
-              "Unable to connect to meeting."
+            err?.message || "Unable to connect to meeting."
           );
 
           setIsConnected(false);
@@ -371,6 +406,10 @@ export default function useLiveKit(meetingId) {
               disconnectError
             );
           }
+        }
+
+        if (roomRef.current === activeRoom) {
+          roomRef.current = null;
         }
       } finally {
         if (isActive()) {
@@ -396,28 +435,25 @@ export default function useLiveKit(meetingId) {
         roomRef.current = null;
       }
     };
-  }, [meetingId, updateParticipants]);
+  }, [meetingId, updateParticipants, syncLocalTrackStates]);
 
-  // Component cleanup
+  // Component cleanup.
   useEffect(() => {
     return () => {
       mountedRef.current = false;
     };
   }, []);
 
-  // Toggle microphone
+  // Toggle microphone.
   const toggleMicrophone = useCallback(async () => {
     const activeRoom = roomRef.current;
 
-    if (!activeRoom) return;
+    if (!activeRoom?.localParticipant) return;
 
     const nextState =
       !activeRoom.localParticipant.isMicrophoneEnabled;
 
-    if (
-      nextState &&
-      !permissionsRef.current.canUnmute
-    ) {
+    if (nextState && !permissionsRef.current.canUnmute) {
       setError(
         "The host has disabled your microphone permission."
       );
@@ -429,30 +465,24 @@ export default function useLiveKit(meetingId) {
         nextState
       );
 
-      setIsMicEnabled(nextState);
+      syncLocalTrackStates(activeRoom);
       setError("");
     } catch (err) {
       console.error("Microphone error:", err);
-
-      setError(
-        err?.message || "Microphone operation failed."
-      );
+      setError(err?.message || "Microphone operation failed.");
     }
-  }, []);
+  }, [syncLocalTrackStates]);
 
-  // Toggle camera
+  // Toggle camera.
   const toggleCamera = useCallback(async () => {
     const activeRoom = roomRef.current;
 
-    if (!activeRoom) return;
+    if (!activeRoom?.localParticipant) return;
 
     const nextState =
       !activeRoom.localParticipant.isCameraEnabled;
 
-    if (
-      nextState &&
-      !permissionsRef.current.canEnableVideo
-    ) {
+    if (nextState && !permissionsRef.current.canEnableVideo) {
       setError(
         "The host has disabled your camera permission."
       );
@@ -464,18 +494,15 @@ export default function useLiveKit(meetingId) {
         nextState
       );
 
-      setIsCameraEnabled(nextState);
+      syncLocalTrackStates(activeRoom);
       setError("");
     } catch (err) {
       console.error("Camera error:", err);
-
-      setError(
-        err?.message || "Camera operation failed."
-      );
+      setError(err?.message || "Camera operation failed.");
     }
-  }, []);
+  }, [syncLocalTrackStates]);
 
-  // Toggle screen sharing
+  // Toggle screen sharing.
   const toggleScreenShare = useCallback(async () => {
     const activeRoom = roomRef.current;
 
@@ -487,13 +514,8 @@ export default function useLiveKit(meetingId) {
     const nextState =
       !activeRoom.localParticipant.isScreenShareEnabled;
 
-    if (
-      nextState &&
-      !permissionsRef.current.canShareScreen
-    ) {
-      setError(
-        "The host has disabled screen sharing."
-      );
+    if (nextState && !permissionsRef.current.canShareScreen) {
+      setError("The host has disabled screen sharing.");
       return false;
     }
 
@@ -514,7 +536,8 @@ export default function useLiveKit(meetingId) {
         { audio: false }
       );
 
-      setIsScreenSharing(nextState);
+      syncLocalTrackStates(activeRoom);
+      updateParticipants(activeRoom);
       setError("");
 
       return nextState;
@@ -528,24 +551,19 @@ export default function useLiveKit(meetingId) {
         setError(
           "Screen sharing was cancelled or permission was denied."
         );
-      } else if (
-        err?.name === "NotSupportedError"
-      ) {
-        setError(
-          "This device does not support screen sharing."
-        );
+      } else if (err?.name === "NotSupportedError") {
+        setError("This device does not support screen sharing.");
       } else {
         setError(
-          err?.message ||
-            "Unable to start screen sharing."
+          err?.message || "Unable to start screen sharing."
         );
       }
 
       return false;
     }
-  }, []);
+  }, [syncLocalTrackStates, updateParticipants]);
 
-  // Disconnect from room
+  // Disconnect from room.
   const disconnectFromRoom = useCallback(async () => {
     const activeRoom = roomRef.current;
 

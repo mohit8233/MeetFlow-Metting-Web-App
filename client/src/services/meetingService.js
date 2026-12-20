@@ -55,7 +55,7 @@ const meetingService = {
     return data;
   },
 
-  // Join meeting
+  // Join meeting using meeting code
   joinMeeting: async (meetingCode) => {
     const { data } = await api.post("/meetings/join", {
       meetingCode,
@@ -63,21 +63,29 @@ const meetingService = {
     return data;
   },
 
+  // Join meeting using meeting ID / invitation link
   joinMeetingById: async (meetingId) => {
     const { data } = await api.post(`/meetings/${meetingId}/join`);
     return data;
   },
 
+  // Get meeting information
   getMeeting: async (meetingId) => {
     const { data } = await api.get(`/meetings/${meetingId}`);
     return data;
   },
 
-  // LiveKit
-  getLiveKitToken: async (meetingId) => {
+  // LiveKit token with unique device identity
+  getLiveKitToken: async (meetingId, deviceId) => {
     const { data } = await api.get(
-      `/meetings/${meetingId}/livekit-token`
+      `/meetings/${meetingId}/livekit-token`,
+      {
+        params: {
+          deviceId,
+        },
+      }
     );
+
     return data;
   },
 
@@ -87,7 +95,7 @@ const meetingService = {
     return data;
   },
 
-  // WAITING ROOM: Get waiting participants (host only)
+  // Waiting room
   getWaitingParticipants: async (meetingId) => {
     const { data } = await api.get(
       `/participants/${meetingId}/waiting`
@@ -95,7 +103,6 @@ const meetingService = {
     return data;
   },
 
-  // WAITING ROOM: Admit participant (host only)
   admitParticipant: async (meetingId, participantId) => {
     const { data } = await api.patch(
       `/participants/${meetingId}/${participantId}/admit`
@@ -103,7 +110,6 @@ const meetingService = {
     return data;
   },
 
-  // WAITING ROOM: Reject participant (host only)
   rejectParticipant: async (meetingId, participantId) => {
     const { data } = await api.patch(
       `/participants/${meetingId}/${participantId}/reject`
@@ -154,9 +160,7 @@ const meetingService = {
 
   // End meeting
   endMeeting: async (meetingId) => {
-    const { data } = await api.patch(
-      `/meetings/${meetingId}/end`
-    );
+    const { data } = await api.patch(`/meetings/${meetingId}/end`);
     return data;
   },
 

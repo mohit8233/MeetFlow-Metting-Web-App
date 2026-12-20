@@ -63,6 +63,13 @@ const getId = (value) => {
   return String(value);
 };
 
+// LiveKit identity format: userId:deviceId
+// Old identities containing only userId are also supported.
+const getLiveKitUserId = (participant) => {
+  const identity = String(participant?.identity || "");
+  return identity.split(":")[0];
+};
+
 export default function MeetingRoomPage() {
   const router = useRouter();
   const params = useParams();
@@ -349,16 +356,11 @@ export default function MeetingRoomPage() {
     }
   };
 
-  // Host fetches waiting participants when the meeting is ready.
   useEffect(() => {
     if (!joinReady || !isHost) return;
 
     refreshWaitingParticipants();
   }, [joinReady, isHost, meetingId]);
-
-  // --------------------------------------------------
-  // SOCKET.IO
-  // --------------------------------------------------
 
   // --------------------------------------------------
   // SOCKET.IO CONNECTION
@@ -402,7 +404,7 @@ export default function MeetingRoomPage() {
     const handleMessageReceive = (newMessage) => {
       if (
         getId(newMessage?.conversation || newMessage?.meeting) !==
-        meetingId &&
+          meetingId &&
         getId(newMessage?.meetingId) !== meetingId
       ) {
         return;
@@ -606,7 +608,10 @@ export default function MeetingRoomPage() {
     };
 
     const handleMeetingAdmitted = async (payload) => {
-      if (getId(payload?.meetingId) && getId(payload.meetingId) !== meetingId) {
+      if (
+        getId(payload?.meetingId) &&
+        getId(payload.meetingId) !== meetingId
+      ) {
         return;
       }
 
@@ -947,7 +952,10 @@ export default function MeetingRoomPage() {
   // CHAT: DELETE MESSAGE
   // --------------------------------------------------
 
-  const handleDeleteMessage = async (messageId, deleteForEveryone = false) => {
+  const handleDeleteMessage = async (
+    messageId,
+    deleteForEveryone = false
+  ) => {
     try {
       await meetingService.deleteMessage(
         meetingId,
@@ -967,7 +975,6 @@ export default function MeetingRoomPage() {
       );
     }
   };
-
 
   // --------------------------------------------------
   // RAISE / LOWER HAND
@@ -1510,7 +1517,11 @@ export default function MeetingRoomPage() {
             </h1>
 
             <div className="flex items-center gap-2 text-[11px] text-slate-400 sm:text-xs">
-              <span className={`h-2 w-2 rounded-full ${socketConnected ? "bg-emerald-400" : "bg-yellow-400"}`} />
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  socketConnected ? "bg-emerald-400" : "bg-yellow-400"
+                }`}
+              />
               {socketConnected ? "Connected" : "Reconnecting"}
               <span>•</span>
               <span>{participantCount} participants</span>
@@ -1585,17 +1596,23 @@ export default function MeetingRoomPage() {
                 }`}
               >
                 {participants.map(({ participant, isLocal }) => {
-                  const participantId = getId(participant.identity);
+                  // Important: LiveKit identity is userId:deviceId.
+                  // Use only userId for matching database participant records.
+                  const participantId = isLocal
+                    ? currentUserId
+                    : getLiveKitUserId(participant);
 
                   const record = participantRecords.find(
                     (item) =>
                       getId(item.user || item) === participantId
                   );
 
+                  const isSameUser = participantId === currentUserId;
+
                   const participantName =
                     participant.name ||
                     record?.user?.name ||
-                    (isLocal ? "You" : "Participant");
+                    (isSameUser ? "You" : "Participant");
 
                   return (
                     <div
@@ -1605,11 +1622,21 @@ export default function MeetingRoomPage() {
                       <VideoTile
                         participant={participant}
                         isLocal={isLocal}
+                        isMicEnabled={
+                          isLocal ? isMicEnabled : undefined
+                        }
+                        isCameraEnabled={
+                          isLocal ? isCameraEnabled : undefined
+                        }
                       />
 
                       <div className="absolute bottom-2 left-2 flex max-w-[85%] items-center gap-2 rounded-lg bg-black/65 px-2 py-1.5 backdrop-blur">
                         <span className="truncate text-[10px] font-medium sm:text-xs">
-                          {isLocal ? "You" : participantName}
+                          {isSameUser
+                            ? isLocal
+                              ? "You"
+                              : `${participantName} (Your other device)`
+                            : participantName}
                         </span>
 
                         {record?.isHandRaised && (
@@ -1621,7 +1648,7 @@ export default function MeetingRoomPage() {
                         )}
                       </div>
 
-                      {isHost && !isLocal && (
+                      {isHost && !isLocal && !isSameUser && (
                         <button
                           onClick={() =>
                             setPermissionPanelId(
@@ -1637,35 +1664,41 @@ export default function MeetingRoomPage() {
                         </button>
                       )}
 
-                      {permissionPanelId === participantId && isHost && (
-                        <div className="absolute right-2 top-12 z-20 w-56 rounded-xl border border-white/10 bg-[#111827] p-3 shadow-xl">
-                          <p className="mb-3 text-xs font-semibold">
-                            Participant controls
-                          </p>
+                      {permissionPanelId === participantId &&
+                        isHost &&
+                        !isSameUser && (
+                          <div className="absolute right-2 top-12 z-20 w-56 rounded-xl border border-white/10 bg-[#111827] p-3 shadow-xl">
+                            <p className="mb-3 text-xs font-semibold">
+                              Participant controls
+                            </p>
 
-                          <button
-                            onClick={() =>
-                              handleMuteParticipant(participantId)
-                            }
-                            disabled={participantActionId === participantId}
-                            className="mb-2 flex w-full items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-left text-xs hover:bg-white/10 disabled:opacity-50"
-                          >
-                            <VolumeX className="h-4 w-4" />
-                            Mute participant
-                          </button>
+                            <button
+                              onClick={() =>
+                                handleMuteParticipant(participantId)
+                              }
+                              disabled={
+                                participantActionId === participantId
+                              }
+                              className="mb-2 flex w-full items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-left text-xs hover:bg-white/10 disabled:opacity-50"
+                            >
+                              <VolumeX className="h-4 w-4" />
+                              Mute participant
+                            </button>
 
-                          <button
-                            onClick={() =>
-                              handleRemoveParticipant(participantId)
-                            }
-                            disabled={participantActionId === participantId}
-                            className="flex w-full items-center gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-left text-xs text-red-300 hover:bg-red-500/20 disabled:opacity-50"
-                          >
-                            <UserX className="h-4 w-4" />
-                            Remove participant
-                          </button>
-                        </div>
-                      )}
+                            <button
+                              onClick={() =>
+                                handleRemoveParticipant(participantId)
+                              }
+                              disabled={
+                                participantActionId === participantId
+                              }
+                              className="flex w-full items-center gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-left text-xs text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                            >
+                              <UserX className="h-4 w-4" />
+                              Remove participant
+                            </button>
+                          </div>
+                        )}
                     </div>
                   );
                 })}

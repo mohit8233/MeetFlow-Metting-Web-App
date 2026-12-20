@@ -1046,15 +1046,26 @@ export const updateMeetingSettings = async (req, res, next) => {
 };
 
 // GET LIVEKIT TOKEN
+
 export const getLiveKitToken = async (req, res, next) => {
   try {
-    // Supports both route params: :id and :meetingId
     const meetingId = req.params.meetingId || req.params.id;
+    const { deviceId } = req.query || {};
 
     if (!mongoose.Types.ObjectId.isValid(meetingId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid meeting ID",
+      });
+    }
+
+    if (
+      typeof deviceId !== "string" ||
+      !/^[A-Za-z0-9_-]{8,100}$/.test(deviceId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid device ID is required",
       });
     }
 
@@ -1067,13 +1078,6 @@ export const getLiveKitToken = async (req, res, next) => {
       });
     }
 
-    if (meeting.status === "ended" || meeting.status === "cancelled") {
-      return res.status(400).json({
-        success: false,
-        message: "This meeting is no longer active",
-      });
-    }
-
     const participant = await Participant.findOne({
       meeting: meetingId,
       user: req.user._id,
@@ -1082,12 +1086,7 @@ export const getLiveKitToken = async (req, res, next) => {
     if (!participant || participant.status !== "joined") {
       return res.status(403).json({
         success: false,
-        waitingRoom: participant?.status === "waiting",
-        status: participant?.status || "not-joined",
-        message:
-          participant?.status === "waiting"
-            ? "Waiting for host approval"
-            : "You must join the meeting before connecting to LiveKit",
+        message: "You must join the meeting first",
       });
     }
 
@@ -1098,11 +1097,51 @@ export const getLiveKitToken = async (req, res, next) => {
     if (!apiKey || !apiSecret || !livekitUrl) {
       return res.status(500).json({
         success: false,
-        message: "LiveKit environment variables are not configured",
+        message: "LiveKit configuration is missing",
       });
     }
 
-    const identity = String(req.user._id);
+    const isHostOrCoHost = ["host", "co-host"].includes(
+      participant.role
+    );
+
+    // Same account on different devices gets a separate LiveKit identity.
+    const identity = `${String(req.user._id)}:${deviceId}`;
+
+    const canUnmute =
+      isHostOrCoHost ||
+      participant.permissions?.canUnmute !== false;
+
+    const canEnableVideo =
+      isHostOrCoHost ||
+      participant.permissions?.canEnableVideo !== false;
+
+    const canShareScreen =
+      isHostOrCoHost ||
+      (
+        meeting.settings?.allowScreenShare !== false &&
+        meeting.settings?.allowParticipantScreenShare !== false &&
+        participant.permissions?.canShareScreen !== false
+      );
+
+    const canSendChat = meeting.settings?.allowChat !== false;
+
+    const canPublishSources = [];
+
+    if (canEnableVideo) {
+      canPublishSources.push(TrackSource.CAMERA);
+    }
+
+    if (canUnmute) {
+      canPublishSources.push(TrackSource.MICROPHONE);
+    }
+
+    if (canShareScreen) {
+      canPublishSources.push(
+        TrackSource.SCREEN_SHARE,
+        TrackSource.SCREEN_SHARE_AUDIO
+      );
+    }
 
     const token = new AccessToken(apiKey, apiSecret, {
       identity,
@@ -1110,27 +1149,13 @@ export const getLiveKitToken = async (req, res, next) => {
       ttl: "2h",
     });
 
-    const canPublish =
-      participant.role === "host" ||
-      participant.role === "co-host" ||
-      participant.permissions?.canEnableVideo !== false ||
-      participant.permissions?.canUnmute !== false;
-
-    const canPublishData =
-      meeting.settings?.allowChat !== false;
-
     token.addGrant({
       roomJoin: true,
       room: String(meeting._id),
       canSubscribe: true,
-      canPublish,
-      canPublishData,
-      canPublishSources: [
-        TrackSource.CAMERA,
-        TrackSource.MICROPHONE,
-        TrackSource.SCREEN_SHARE,
-        TrackSource.SCREEN_SHARE_AUDIO,
-      ],
+      canPublish: canPublishSources.length > 0,
+      canPublishData: canSendChat,
+      canPublishSources,
     });
 
     const jwt = await token.toJwt();
@@ -1140,19 +1165,19 @@ export const getLiveKitToken = async (req, res, next) => {
       token: jwt,
       serverUrl: livekitUrl,
       permissions: {
-        canUnmute: participant.permissions?.canUnmute !== false,
-        canEnableVideo:
-          participant.permissions?.canEnableVideo !== false,
-        canShareScreen:
-          meeting.settings?.allowScreenShare !== false &&
-          participant.permissions?.canShareScreen !== false,
-        canSendChat: meeting.settings?.allowChat !== false,
+        canUnmute,
+        canEnableVideo,
+        canShareScreen,
+        canSendChat,
       },
     });
   } catch (error) {
     next(error);
   }
 };
+
+
+
 
 // BACKWARD COMPATIBILITY
 export const generateLiveKitToken = getLiveKitToken;
