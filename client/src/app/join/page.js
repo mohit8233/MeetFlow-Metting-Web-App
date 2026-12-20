@@ -1,8 +1,9 @@
-
+﻿
 "use client";
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -18,7 +19,7 @@ import {
 
 import meetingService from "@/services/meetingService";
 
-export default function JoinMeetingPage() {
+function JoinMeetingPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -256,3 +257,20 @@ export default function JoinMeetingPage() {
     </div>
   );
 }
+
+
+export default function JoinMeetingPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center">
+          Loading meeting...
+        </div>
+      }
+    >
+      <JoinMeetingPageContent />
+    </Suspense>
+  );
+}
+
+
