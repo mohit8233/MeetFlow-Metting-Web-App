@@ -1,49 +1,47 @@
-
-import mongoose from "mongoose";
+﻿import mongoose from "mongoose";
 import Meeting from "../models/Meeting.js";
 import Participant from "../models/Participant.js";
 
 const getParticipantList = (sockets) => {
-  const uniqueParticipants = new Map();
+  const uniqueDevices = new Map();
 
   sockets.forEach((item) => {
     const userId = item.data.userId?.toString();
 
     if (!userId) return;
 
-    if (!uniqueParticipants.has(userId)) {
-      uniqueParticipants.set(userId, {
-        socketId: item.id,
-        userId,
-        name: item.data.name || "Participant",
-      });
-    }
+    uniqueDevices.set(item.id, {
+      socketId: item.id,
+      deviceId: item.id,
+      userId,
+      name: item.data.name || "Participant",
+    });
   });
 
-  return Array.from(uniqueParticipants.values());
+  return Array.from(uniqueDevices.values());
 };
 
 const broadcastParticipants = async (io, room) => {
-  const sockets = await io.in(room).fetchSockets();
+  try {
+    const sockets = await io.in(room).fetchSockets();
 
-  io.to(room).emit(
-    "meeting:participants",
-    getParticipantList(sockets)
-  );
+    io.to(room).emit(
+      "meeting:participants",
+      getParticipantList(sockets)
+    );
+  } catch (error) {
+    console.error("Broadcast participants error:", error);
+  }
 };
 
 export const registerMeetingSocket = (io, socket) => {
-  // Authenticated user information
   socket.data.userId = socket.user._id.toString();
   socket.data.name = socket.user.name;
+  socket.data.deviceId = socket.id;
 
-  // JOIN MEETING
   socket.on("meeting:join", async ({ meetingId } = {}, callback) => {
     try {
-      if (
-        !meetingId ||
-        !mongoose.Types.ObjectId.isValid(meetingId)
-      ) {
+      if (!meetingId || !mongoose.Types.ObjectId.isValid(meetingId)) {
         return callback?.({
           success: false,
           message: "Invalid meeting ID",
@@ -59,7 +57,6 @@ export const registerMeetingSocket = (io, socket) => {
         });
       }
 
-      // Verify participant joined through API first
       const participant = await Participant.findOne({
         meeting: meeting._id,
         user: socket.user._id,
@@ -80,24 +77,26 @@ export const registerMeetingSocket = (io, socket) => {
           success: true,
           message: "Already joined meeting room",
           meetingId: meeting._id.toString(),
+          socketId: socket.id,
         });
       }
 
       await socket.join(room);
 
-      // Notify other participants
       socket.to(room).emit("participant:connected", {
         userId: socket.data.userId,
+        socketId: socket.id,
+        deviceId: socket.id,
         name: socket.data.name,
       });
 
-      // Broadcast updated participant list
       await broadcastParticipants(io, room);
 
       return callback?.({
         success: true,
         message: "Joined meeting room successfully",
         meetingId: meeting._id.toString(),
+        socketId: socket.id,
       });
     } catch (error) {
       console.error("Meeting socket join error:", error);
@@ -109,13 +108,9 @@ export const registerMeetingSocket = (io, socket) => {
     }
   });
 
-  // LEAVE MEETING SOCKET ROOM
   socket.on("meeting:leave", async ({ meetingId } = {}, callback) => {
     try {
-      if (
-        !meetingId ||
-        !mongoose.Types.ObjectId.isValid(meetingId)
-      ) {
+      if (!meetingId || !mongoose.Types.ObjectId.isValid(meetingId)) {
         return callback?.({
           success: false,
           message: "Invalid meeting ID",
@@ -142,7 +137,6 @@ export const registerMeetingSocket = (io, socket) => {
         });
       }
 
-      // Host must use End Meeting API.
       if (
         meeting.status !== "ended" &&
         meeting.host.toString() === socket.data.userId
@@ -154,15 +148,13 @@ export const registerMeetingSocket = (io, socket) => {
         });
       }
 
-      // Notify other participants
       socket.to(room).emit("participant:disconnected", {
         userId: socket.data.userId,
         socketId: socket.id,
+        deviceId: socket.id,
       });
 
       await socket.leave(room);
-
-      // Broadcast updated participant list
       await broadcastParticipants(io, room);
 
       return callback?.({
@@ -174,7 +166,7 @@ export const registerMeetingSocket = (io, socket) => {
 
       return callback?.({
         success: false,
-        message: "Unable to leave meeting",
+        message: "Unable to leave meeting room",
       });
     }
   });

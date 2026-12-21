@@ -109,6 +109,7 @@ export default function MeetingRoomPage() {
     room,
     localParticipant,
     remoteParticipants,
+    
     isConnected,
     isConnecting,
     isMicEnabled,

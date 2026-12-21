@@ -1,5 +1,4 @@
-
-"use client";
+﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
 import { Track, ParticipantEvent } from "livekit-client";
@@ -11,13 +10,16 @@ export default function VideoTile({
   isMicEnabled,
   isCameraEnabled,
 }) {
-  const videoRef = useRef(null);
+  const cameraVideoRef = useRef(null);
+  const screenVideoRef = useRef(null);
   const audioContainerRef = useRef(null);
-  const attachedVideoTrackRef = useRef(null);
+
+  const attachedCameraTrackRef = useRef(null);
+  const attachedScreenTrackRef = useRef(null);
   const attachedAudioTracksRef = useRef(new Map());
 
-  const [hasVideoTrack, setHasVideoTrack] = useState(false);
-  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [hasCameraTrack, setHasCameraTrack] = useState(false);
+  const [hasScreenShareTrack, setHasScreenShareTrack] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(false);
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false);
 
@@ -39,10 +41,6 @@ export default function VideoTile({
     const syncParticipantState = () => {
       const cameraPublication = participant.getTrackPublication(
         Track.Source.Camera
-      );
-
-      const screenPublication = participant.getTrackPublication(
-        Track.Source.ScreenShare
       );
 
       const micPublication = participant.getTrackPublication(
@@ -84,88 +82,106 @@ export default function VideoTile({
     };
   }, [participant, isLocal, isCameraEnabled, isMicEnabled]);
 
-  // Attach camera or screen-share video.
+  // Camera and screen share are attached independently.
   useEffect(() => {
-    if (!participant || !videoRef.current) return;
+    if (!participant) return;
 
-    const element = videoRef.current;
+    const attachTrack = (track, element, attachedRef) => {
+      if (attachedRef.current === track) return;
 
-    const syncVideoTrack = () => {
-      const screenPublication = participant.getTrackPublication(
-        Track.Source.ScreenShare
-      );
+      if (attachedRef.current) {
+        if (element) {
+          attachedRef.current.detach(element);
+        } else {
+          attachedRef.current.detach();
+        }
+        attachedRef.current = null;
+      }
 
+      if (!track || !element) return;
+
+      track.attach(element);
+      attachedRef.current = track;
+
+      element.autoplay = true;
+      element.playsInline = true;
+
+      const playPromise = element.play();
+
+      if (playPromise?.catch) {
+        playPromise.catch((error) => {
+          console.warn("Video playback could not start:", error);
+        });
+      }
+    };
+
+    const syncVideoTracks = () => {
       const cameraPublication = participant.getTrackPublication(
         Track.Source.Camera
       );
 
-      const screenTrack =
-        screenPublication?.track && !screenPublication.isMuted
-          ? screenPublication.track
-          : null;
+      const screenPublication = participant.getTrackPublication(
+        Track.Source.ScreenShare
+      );
 
       const cameraTrack =
         cameraPublication?.track && !cameraPublication.isMuted
           ? cameraPublication.track
           : null;
 
-      const nextTrack = screenTrack || cameraTrack;
+      const screenTrack =
+        screenPublication?.track && !screenPublication.isMuted
+          ? screenPublication.track
+          : null;
 
-      if (attachedVideoTrackRef.current !== nextTrack) {
-        if (attachedVideoTrackRef.current) {
-          attachedVideoTrackRef.current.detach(element);
-        }
+      attachTrack(
+        cameraTrack,
+        cameraVideoRef.current,
+        attachedCameraTrackRef
+      );
 
-        attachedVideoTrackRef.current = null;
+      attachTrack(
+        screenTrack,
+        screenVideoRef.current,
+        attachedScreenTrackRef
+      );
 
-        if (nextTrack) {
-          nextTrack.attach(element);
-          attachedVideoTrackRef.current = nextTrack;
-        }
-      }
-
-      setHasVideoTrack(Boolean(nextTrack));
-      setIsScreenSharing(Boolean(screenTrack));
+      setHasCameraTrack(Boolean(cameraTrack));
+      setHasScreenShareTrack(Boolean(screenTrack));
     };
 
-    const handleTrackSubscribed = () => syncVideoTrack();
-    const handleTrackUnsubscribed = () => syncVideoTrack();
-    const handleTrackPublished = () => syncVideoTrack();
-    const handleTrackUnpublished = () => syncVideoTrack();
-    const handleTrackMuted = () => syncVideoTrack();
-    const handleTrackUnmuted = () => syncVideoTrack();
-
-    const handlers = [
-      [ParticipantEvent.TrackSubscribed, handleTrackSubscribed],
-      [ParticipantEvent.TrackUnsubscribed, handleTrackUnsubscribed],
-      [ParticipantEvent.TrackPublished, handleTrackPublished],
-      [ParticipantEvent.TrackUnpublished, handleTrackUnpublished],
-      [ParticipantEvent.TrackMuted, handleTrackMuted],
-      [ParticipantEvent.TrackUnmuted, handleTrackUnmuted],
+    const trackEvents = [
+      ParticipantEvent.TrackSubscribed,
+      ParticipantEvent.TrackUnsubscribed,
+      ParticipantEvent.TrackPublished,
+      ParticipantEvent.TrackUnpublished,
+      ParticipantEvent.TrackMuted,
+      ParticipantEvent.TrackUnmuted,
     ];
 
-    syncVideoTrack();
-
-    handlers.forEach(([event, handler]) => {
-      participant.on(event, handler);
+    trackEvents.forEach((event) => {
+      participant.on(event, syncVideoTracks);
     });
 
+    syncVideoTracks();
+
     return () => {
-      handlers.forEach(([event, handler]) => {
-        participant.off(event, handler);
+      trackEvents.forEach((event) => {
+        participant.off(event, syncVideoTracks);
       });
 
-      if (attachedVideoTrackRef.current) {
-        attachedVideoTrackRef.current.detach(element);
-        attachedVideoTrackRef.current = null;
+      if (attachedCameraTrackRef.current) {
+        attachedCameraTrackRef.current.detach(cameraVideoRef.current);
+        attachedCameraTrackRef.current = null;
       }
 
-      setHasVideoTrack(false);
-      setIsScreenSharing(false);
+      if (attachedScreenTrackRef.current) {
+        attachedScreenTrackRef.current.detach(screenVideoRef.current);
+        attachedScreenTrackRef.current = null;
+      }
     };
   }, [participant]);
-
-  // Attach each remote microphone track independently.
+  // Attach every remote microphone track independently.
   useEffect(() => {
     if (isLocal || !participant || !audioContainerRef.current) {
       return;
@@ -228,24 +244,40 @@ export default function VideoTile({
   const cameraOff = !cameraEnabled;
   const microphoneOff = !microphoneEnabled;
 
-  const showVideo =
-    hasVideoTrack && (isScreenSharing || cameraEnabled);
+  const showCamera = hasCameraTrack && cameraEnabled;
+  const showScreenShare = hasScreenShareTrack;
+  const showAnyVideo = showCamera || showScreenShare;
 
   return (
     <div className="relative aspect-video min-h-[130px] overflow-hidden rounded-xl border border-white/10 bg-black sm:min-h-[180px] sm:rounded-2xl">
+
       <video
-        ref={videoRef}
+        ref={screenVideoRef}
         autoPlay
         playsInline
         muted={isLocal}
-        className={`h-full w-full ${
-          isScreenSharing
-            ? "bg-black object-contain"
-            : "object-cover"
-        } ${showVideo ? "block" : "hidden"}`}
+        className={
+          showScreenShare
+            ? "absolute inset-0 z-0 h-full w-full bg-black object-contain"
+            : "hidden"
+        }
       />
 
-      {!showVideo && (
+      <video
+        ref={cameraVideoRef}
+        autoPlay
+        playsInline
+        muted={isLocal}
+        className={
+          showCamera
+            ? showScreenShare
+              ? "absolute bottom-3 right-3 z-10 h-1/3 w-1/3 rounded-xl border-2 border-white/30 bg-black object-cover shadow-xl"
+              : "absolute inset-0 z-0 h-full w-full object-cover"
+            : "hidden"
+        }
+      />
+
+      {!showAnyVideo && (
         <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-[#142B55] to-[#090D18]">
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-2xl font-bold text-white sm:h-20 sm:w-20">
             {initials}
@@ -260,10 +292,10 @@ export default function VideoTile({
         />
       )}
 
-      <div className="absolute bottom-2 left-2 flex items-center gap-2 rounded-lg bg-black/70 px-2 py-1.5 text-xs text-white backdrop-blur-md sm:bottom-3 sm:left-3 sm:px-3 sm:py-2 sm:text-sm">
+      <div className="absolute bottom-2 left-2 z-20 flex items-center gap-2 rounded-lg bg-black/70 px-2 py-1.5 text-xs text-white backdrop-blur-md sm:bottom-3 sm:left-3 sm:px-3 sm:py-2 sm:text-sm">
         <span>{name}</span>
 
-        {isScreenSharing && (
+        {showScreenShare && (
           <MonitorUp size={15} className="text-blue-300" />
         )}
 
@@ -274,11 +306,12 @@ export default function VideoTile({
         )}
       </div>
 
-      {cameraOff && !isScreenSharing && (
-        <div className="absolute right-2 top-2 rounded-lg bg-black/50 p-2 text-white">
+      {cameraOff && !showScreenShare && (
+        <div className="absolute right-2 top-2 z-20 rounded-lg bg-black/50 p-2 text-white">
           <VideoOff size={16} />
         </div>
       )}
     </div>
   );
 }
+

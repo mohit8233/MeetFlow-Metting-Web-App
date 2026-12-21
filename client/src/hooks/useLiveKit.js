@@ -591,7 +591,6 @@ export default function useLiveKit(meetingId) {
     room,
     localParticipant: room?.localParticipant || null,
     remoteParticipants,
-
     permissions,
     syncPermissions,
 
