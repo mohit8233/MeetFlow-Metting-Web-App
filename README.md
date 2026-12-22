@@ -23,7 +23,7 @@ cd client && npm install && npm run dev
 # server (new terminal)
 cd ../server && npm install && npm run dev
 
-Add your LiveKit and MongoDB keys in `.env` files (see `.env.example`).
+Create `.env` files in `client/` and `server/` based on the `.env.example` file in each folder (`client/.env.example` and `server/.env.example`), and fill in your own MongoDB, LiveKit, and other keys.
 
 ## Author
 Mohit Singh Chauhan — MERN Stack Developer
