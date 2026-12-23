@@ -1181,3 +1181,148 @@ export const getLiveKitToken = async (req, res, next) => {
 
 // BACKWARD COMPATIBILITY
 export const generateLiveKitToken = getLiveKitToken;
+
+// --------------------------------------------------
+// MEETING NOTES (saved with the room)
+// --------------------------------------------------
+
+// Only the host or someone who actually joined the meeting
+// can read/write its notes.
+const getNotesAccess = async (meetingId, userId) => {
+  const meeting = await Meeting.findById(meetingId);
+
+  if (!meeting) return { meeting: null, allowed: false };
+
+  const isHost = meeting.host.toString() === userId.toString();
+
+  if (isHost) return { meeting, allowed: true };
+
+  const participant = await Participant.findOne({
+    meeting: meeting._id,
+    user: userId,
+    status: { $in: ["joined", "left"] },
+  }).lean();
+
+  return { meeting, allowed: Boolean(participant) };
+};
+
+const formatNotes = (meeting) => ({
+  content: meeting.notes?.content || "",
+  updatedBy: meeting.notes?.updatedBy || null,
+  updatedAt: meeting.notes?.updatedAt || null,
+});
+
+// GET /api/meetings/:id/notes
+export const getMeetingNotes = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid meeting ID",
+      });
+    }
+
+    const { meeting, allowed } = await getNotesAccess(id, req.user._id);
+
+    if (!meeting) {
+      return res.status(404).json({
+        success: false,
+        message: "Meeting not found",
+      });
+    }
+
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have access to this meeting's notes",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      notes: formatNotes(meeting),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// PUT /api/meetings/:id/notes
+export const updateMeetingNotes = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { content } = req.body || {};
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid meeting ID",
+      });
+    }
+
+    if (typeof content !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Notes content is required",
+      });
+    }
+
+    if (content.length > 20000) {
+      return res.status(400).json({
+        success: false,
+        message: "Notes are too long (max 20000 characters)",
+      });
+    }
+
+    const { meeting, allowed } = await getNotesAccess(id, req.user._id);
+
+    if (!meeting) {
+      return res.status(404).json({
+        success: false,
+        message: "Meeting not found",
+      });
+    }
+
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have access to this meeting's notes",
+      });
+    }
+
+    if (meeting.status === "ended" || meeting.status === "cancelled") {
+      return res.status(400).json({
+        success: false,
+        message: "Notes cannot be edited after the meeting has ended",
+      });
+    }
+
+    meeting.notes = {
+      content,
+      updatedBy: req.user._id,
+      updatedAt: new Date(),
+    };
+
+    await meeting.save();
+
+    const notes = formatNotes(meeting);
+
+    // Live-update everyone else in the room.
+    const io = req.app.get("io");
+    io?.to(`meeting:${meeting._id}`).emit("notes:updated", {
+      meetingId: meeting._id.toString(),
+      notes,
+      updatedByName: req.user.name || "",
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Meeting notes saved",
+      notes,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

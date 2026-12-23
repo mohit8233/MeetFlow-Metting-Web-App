@@ -12,6 +12,8 @@ import {
   getMeetingById,
   updateMeetingSettings,
   generateLiveKitToken,
+  getMeetingNotes,
+  updateMeetingNotes,
 } from "../controllers/meetingController.js";
 
 import { protect } from "../middleware/authMiddleware.js";
@@ -50,6 +52,10 @@ router.patch("/:id", validateUpdateMeeting, updateScheduledMeeting);
 
 // Cancel a scheduled meeting
 router.patch("/:id/cancel", cancelScheduledMeeting);
+
+// Meeting notes saved with the room (host / joined participants)
+router.get("/:id/notes", getMeetingNotes);
+router.put("/:id/notes", updateMeetingNotes);
 
 // Get active meeting details (requires joined participant)
 router.get("/:id", getMeetingById);

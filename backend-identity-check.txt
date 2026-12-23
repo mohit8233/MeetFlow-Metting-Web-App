@@ -1,0 +1,1228 @@
+﻿
+  server\controllers\authController.js:2:import User from "../models/User.js";
+  server\controllers\authController.js:3:
+  server\controllers\authController.js:4:import {
+> server\controllers\authController.js:5:  generateAccessToken,
+  server\controllers\authController.js:6:  generateRefreshToken,
+  server\controllers\authController.js:7:  hashToken,
+  server\controllers\authController.js:8:  verifyRefreshToken,
+  server\controllers\authController.js:9:} from "../utils/generateToken.js";
+  server\controllers\authController.js:10:import { sendPasswordResetEmail } from 
+"../services/emailService.js";
+  server\controllers\authController.js:25:  path: "/api/auth",
+  server\controllers\authController.js:26:  maxAge: 7 * 24 * 60 * 60 * 1000,
+  server\controllers\authController.js:27:});
+> server\controllers\authController.js:28:const sendAuthResponse = (res, user, accessToken) => {
+  server\controllers\authController.js:29:  return res.status(200).json({
+  server\controllers\authController.js:30:    success: true,
+  server\controllers\authController.js:31:    message: "Authentication successful",
+> server\controllers\authController.js:32:    accessToken,
+  server\controllers\authController.js:33:    user: {
+  server\controllers\authController.js:34:      id: user._id,
+  server\controllers\authController.js:35:      name: user.name,
+  server\controllers\authController.js:36:      email: user.email,
+  server\controllers\authController.js:37:      avatar: user.avatar,
+  server\controllers\authController.js:205:  });
+  server\controllers\authController.js:206:}
+  server\controllers\authController.js:207:
+> server\controllers\authController.js:208:    const accessToken = generateAccessToken(user._id);
+  server\controllers\authController.js:209:    const refreshToken = generateRefreshToken(user._id);
+  server\controllers\authController.js:210:
+  server\controllers\authController.js:211:    user.refreshTokenHash = hashToken(refreshToken);
+  server\controllers\authController.js:212:    await user.save();
+  server\controllers\authController.js:213:
+  server\controllers\authController.js:217:      getCookieOptions()
+  server\controllers\authController.js:218:    );
+  server\controllers\authController.js:219:
+> server\controllers\authController.js:220:    return sendAuthResponse(res, user, accessToken);
+  server\controllers\authController.js:221:  } catch (error) {
+  server\controllers\authController.js:222:    next(error);
+  server\controllers\authController.js:223:  }
+  server\controllers\authController.js:224:};
+  server\controllers\authController.js:225:
+  server\controllers\authController.js:226:// REFRESH ACCESS TOKEN
+> server\controllers\authController.js:227:export const refreshAccessToken = async (req, res, next) 
+=> {
+  server\controllers\authController.js:228:  try {
+  server\controllers\authController.js:229:    const refreshToken = req.cookies.meetflowRefreshToken;
+  server\controllers\authController.js:230:
+  server\controllers\authController.js:231:    if (!refreshToken) {
+  server\controllers\authController.js:232:      return res.status(401).json({
+  server\controllers\authController.js:254:
+  server\controllers\authController.js:255:    // Rotate refresh token
+  server\controllers\authController.js:256:    const newRefreshToken = 
+generateRefreshToken(user._id);
+> server\controllers\authController.js:257:    const newAccessToken = generateAccessToken(user._id);
+  server\controllers\authController.js:258:
+  server\controllers\authController.js:259:    user.refreshTokenHash = hashToken(newRefreshToken);
+  server\controllers\authController.js:260:    await user.save();
+  server\controllers\authController.js:261:
+  server\controllers\authController.js:262:    res.cookie(
+  server\controllers\authController.js:265:      getCookieOptions()
+  server\controllers\authController.js:266:    );
+  server\controllers\authController.js:267:
+> server\controllers\authController.js:268:    return sendAuthResponse(res, user, newAccessToken);
+  server\controllers\authController.js:269:  } catch (error) {
+  server\controllers\authController.js:270:    res.clearCookie("meetflowRefreshToken", {
+  server\controllers\authController.js:271:      httpOnly: true,
+  server\controllers\authController.js:272:      secure: process.env.NODE_ENV === "production",
+  server\controllers\authController.js:273:      sameSite:
+  server\controllers\meetingController.js:3:import Meeting from "../models/Meeting.js";
+  server\controllers\meetingController.js:4:import Participant from "../models/Participant.js";
+  server\controllers\meetingController.js:5:import {
+> server\controllers\meetingController.js:6:  AccessToken,
+  server\controllers\meetingController.js:7:  RoomServiceClient,
+  server\controllers\meetingController.js:8:  TrackSource,
+  server\controllers\meetingController.js:9:} from "livekit-server-sdk";
+  server\controllers\meetingController.js:10:import MeetingInvitation from 
+"../models/MeetingInvitation.js";
+  server\controllers\meetingController.js:11:
+  server\controllers\meetingController.js:1050:export const getLiveKitToken = async (req, res, next) 
+=> {
+  server\controllers\meetingController.js:1051:  try {
+  server\controllers\meetingController.js:1052:    const meetingId = req.params.meetingId || 
+req.params.id;
+> server\controllers\meetingController.js:1053:    const { deviceId } = req.query || {};
+  server\controllers\meetingController.js:1054:
+  server\controllers\meetingController.js:1055:    if (!mongoose.Types.ObjectId.isValid(meetingId)) {
+  server\controllers\meetingController.js:1056:      return res.status(400).json({
+  server\controllers\meetingController.js:1057:        success: false,
+  server\controllers\meetingController.js:1058:        message: "Invalid meeting ID",
+  server\controllers\meetingController.js:1060:    }
+  server\controllers\meetingController.js:1061:
+  server\controllers\meetingController.js:1062:    if (
+> server\controllers\meetingController.js:1063:      typeof deviceId !== "string" ||
+> server\controllers\meetingController.js:1064:      !/^[A-Za-z0-9_-]{8,100}$/.test(deviceId)
+  server\controllers\meetingController.js:1065:    ) {
+  server\controllers\meetingController.js:1066:      return res.status(400).json({
+  server\controllers\meetingController.js:1067:        success: false,
+  server\controllers\meetingController.js:1068:        message: "Valid device ID is required",
+  server\controllers\meetingController.js:1069:      });
+  server\controllers\meetingController.js:1106:    );
+  server\controllers\meetingController.js:1107:
+  server\controllers\meetingController.js:1108:    // Same account on different devices gets a 
+separate LiveKit identity.
+> server\controllers\meetingController.js:1109:    const identity = 
+`${String(req.user._id)}:${deviceId}`;
+  server\controllers\meetingController.js:1110:
+  server\controllers\meetingController.js:1111:    const canUnmute =
+  server\controllers\meetingController.js:1112:      isHostOrCoHost ||
+  server\controllers\meetingController.js:1113:      participant.permissions?.canUnmute !== false;
+  server\controllers\meetingController.js:1114:
+  server\controllers\meetingController.js:1143:      );
+  server\controllers\meetingController.js:1144:    }
+  server\controllers\meetingController.js:1145:
+> server\controllers\meetingController.js:1146:    const token = new AccessToken(apiKey, apiSecret, {
+  server\controllers\meetingController.js:1147:      identity,
+  server\controllers\meetingController.js:1148:      name: req.user.name || "Meeting Participant",
+  server\controllers\meetingController.js:1149:      ttl: "2h",
+  server\controllers\meetingController.js:1150:    });
+  server\controllers\meetingController.js:1151:
+  server\middleware\authMiddleware.js:1:
+  server\middleware\authMiddleware.js:2:import User from "../models/User.js";
+> server\middleware\authMiddleware.js:3:import { verifyAccessToken } from 
+"../utils/generateToken.js";
+  server\middleware\authMiddleware.js:4:
+  server\middleware\authMiddleware.js:5:export const protect = async (req, res, next) => {
+  server\middleware\authMiddleware.js:6:  try {
+  server\middleware\authMiddleware.js:7:    const authHeader = req.headers.authorization;
+  server\middleware\authMiddleware.js:8:
+  server\middleware\authMiddleware.js:22:      });
+  server\middleware\authMiddleware.js:23:    }
+  server\middleware\authMiddleware.js:24:
+> server\middleware\authMiddleware.js:25:    const decoded = verifyAccessToken(token);
+  server\middleware\authMiddleware.js:26:
+  server\middleware\authMiddleware.js:27:    const user = await User.findById(decoded.id);
+  server\middleware\authMiddleware.js:28:
+  server\middleware\authMiddleware.js:29:    if (!user) {
+  server\middleware\authMiddleware.js:30:      return res.status(401).json({
+  server\middleware\socketAuth.js:1:
+  server\middleware\socketAuth.js:2:import User from "../models/User.js";
+> server\middleware\socketAuth.js:3:import { verifyAccessToken } from "../utils/generateToken.js";
+  server\middleware\socketAuth.js:4:
+  server\middleware\socketAuth.js:5:const socketAuth = async (socket, next) => {
+  server\middleware\socketAuth.js:6:  try {
+  server\middleware\socketAuth.js:7:    const token = socket.handshake.auth?.token;
+  server\middleware\socketAuth.js:8:
+  server\middleware\socketAuth.js:10:      return next(new Error("Authentication required"));
+  server\middleware\socketAuth.js:11:    }
+  server\middleware\socketAuth.js:12:
+> server\middleware\socketAuth.js:13:    const decoded = verifyAccessToken(token);
+  server\middleware\socketAuth.js:14:
+  server\middleware\socketAuth.js:15:    if (!decoded?.id) {
+  server\middleware\socketAuth.js:16:      return next(new Error("Invalid authentication token"));
+  server\middleware\socketAuth.js:17:    }
+  server\middleware\socketAuth.js:18:
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:2:import { claimsToJwtPayload } from 
+"./grants.js";
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:3:const defaultTTL = `6h`;
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:4:const defaultClockToleranceSeconds = 
+10;
+> server\node_modules\livekit-server-sdk\dist\AccessToken.js:5:class AccessToken {
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:6:  /**
+> server\node_modules\livekit-server-sdk\dist\AccessToken.js:7:   * Creates a new AccessToken
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:8:   * @param apiKey - API Key, can be 
+set in env LIVEKIT_API_KEY
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:9:   * @param apiSecret - Secret, can 
+be set in env LIVEKIT_API_SECRET
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:10:   *
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:11:   * Both are needed only to sign: 
+{@link toJwt} throws without them, while
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:12:   * {@link toClaimsJson} works 
+without.
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:139:   * CreateJobTokenRequest. Needs 
+no API key or secret.
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:140:   */
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:141:  toClaimsJson() {
+> server\node_modules\livekit-server-sdk\dist\AccessToken.js:142:    return JSON.stringify({ 
+...claimsToJwtPayload(this.grants), identity: this.identity });
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:143:  }
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:144:}
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:145:class TokenVerifier {
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:146:  constructor(apiKey, apiSecret) {
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:147:    this.apiKey = apiKey;
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:163:  }
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:164:}
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:165:export {
+> server\node_modules\livekit-server-sdk\dist\AccessToken.js:166:  AccessToken,
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:167:  TokenVerifier
+  server\node_modules\livekit-server-sdk\dist\AccessToken.js:168:};
+> server\node_modules\livekit-server-sdk\dist\AccessToken.js:169://# 
+sourceMappingURL=AccessToken.js.map
+  server\node_modules\livekit-server-sdk\dist\index.js:78:  VideoCodec,
+  server\node_modules\livekit-server-sdk\dist\index.js:79:  WebhookConfig
+  server\node_modules\livekit-server-sdk\dist\index.js:80:} from "@livekit/protocol";
+> server\node_modules\livekit-server-sdk\dist\index.js:81:export * from "./AccessToken.js";
+  server\node_modules\livekit-server-sdk\dist\index.js:82:export * from "./AgentDispatchClient.js";
+  server\node_modules\livekit-server-sdk\dist\index.js:83:export * from "./ConnectorClient.js";
+  server\node_modules\livekit-server-sdk\dist\index.js:84:export * from "./EgressClient.js";
+  server\node_modules\livekit-server-sdk\dist\index.js:85:export * from "./grants.js";
+  server\node_modules\livekit-server-sdk\dist\index.js:86:export * from "./IngressClient.js";
+> server\node_modules\livekit-server-sdk\dist\ServiceBase.js:1:import { AccessToken } from 
+"./AccessToken.js";
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:2:class ServiceBase {
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:3:  constructor(apiKeyOrOptions, 
+secret, ttl) {
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:4:    const options = typeof 
+apiKeyOrOptions === "object" ? apiKeyOrOptions : { apiKey: apiKeyOrOptions, secret, ttl };
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:5:    this.apiKey = options.apiKey;
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:6:    this.secret = options.secret;
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:22:      }
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:23:      return { Authorization: 
+`Bearer ${await this.tokenProvider(grants)}` };
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:24:    }
+> server\node_modules\livekit-server-sdk\dist\ServiceBase.js:25:    const at = new 
+AccessToken(this.apiKey, this.secret, { ttl: this.ttl });
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:26:    if (grant) {
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:27:      at.addGrant(grant);
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:28:    }
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:29:    if (sip) {
+  server\node_modules\livekit-server-sdk\dist\ServiceBase.js:30:      at.addSIPGrant(sip);
+  server\node_modules\livekit-server-sdk\dist\SipClient.js:498:      sipCallTo: number,
+  server\node_modules\livekit-server-sdk\dist\SipClient.js:499:      sipNumber: opts.fromNumber,
+  server\node_modules\livekit-server-sdk\dist\SipClient.js:500:      roomName,
+> server\node_modules\livekit-server-sdk\dist\SipClient.js:501:      participantIdentity: 
+opts.participantIdentity || "sip-participant",
+  server\node_modules\livekit-server-sdk\dist\SipClient.js:502:      participantName: 
+opts.participantName,
+  server\node_modules\livekit-server-sdk\dist\SipClient.js:503:      displayName: opts.displayName,
+  server\node_modules\livekit-server-sdk\dist\SipClient.js:504:      participantMetadata: 
+opts.participantMetadata,
+  server\node_modules\livekit-server-sdk\dist\SipClient.js:505:      participantAttributes: 
+opts.participantAttributes,
+  server\node_modules\livekit-server-sdk\dist\SipClient.js:506:      dtmf: opts.dtmf,
+  server\node_modules\livekit-server-sdk\dist\WebhookReceiver.js:1:import { WebhookEvent as 
+ProtoWebhookEvent } from "@livekit/protocol";
+> server\node_modules\livekit-server-sdk\dist\WebhookReceiver.js:2:import { TokenVerifier } from 
+"./AccessToken.js";
+  server\node_modules\livekit-server-sdk\dist\WebhookReceiver.js:3:import { digest } from 
+"./crypto/digest.js";
+  server\node_modules\livekit-server-sdk\dist\WebhookReceiver.js:4:const authorizeHeader = 
+"Authorize";
+  server\node_modules\livekit-server-sdk\dist\WebhookReceiver.js:5:class WebhookEvent extends 
+ProtoWebhookEvent {
+  server\node_modules\livekit-server-sdk\dist\WebhookReceiver.js:6:  constructor() {
+  server\node_modules\livekit-server-sdk\dist\WebhookReceiver.js:7:    super(...arguments);
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:22:        if 
+(this.cachedToken == null || this.needsRefresh(this.cachedToken)) {
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:23:            
+this.cachedToken = await this._getToken();
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:24:        }
+> server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:25:        return { 
+accessToken: this.cachedToken.accessToken };
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:26:    }
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:27:    
+needsRefresh(token) {
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:28:        const 
+timeUntilExpirationMS = token.expiresOnTimestamp - Date.now();
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:29:        return 
+timeUntilExpirationMS <= MINIMUM_TOKEN_REFRESH_IN_MILLISECONDS;
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:30:    }
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:69:        throw new 
+errors_1.MongoCryptAzureKMSRequestError('Malformed response body - unable to parse int from 
+`expires_in` field.');
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:70:    }
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:71:    return {
+> server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:72:        accessToken: 
+body.access_token,
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:73:        
+expiresOnTimestamp: Date.now() + expiresInMS
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:74:    };
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:75:}
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:76:/**
+  server\node_modules\mongodb\lib\client-side-encryption\providers\azure.js:77: * @internal
+  server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:8:    if ('kModuleError' 
+in gcpMetadata) {
+  server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:9:        return 
+kmsProviders;
+  server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:10:    }
+> server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:11:    const { 
+access_token: accessToken } = await gcpMetadata.instance({
+  server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:12:        property: 
+'service-accounts/default/token'
+  server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:13:    });
+> server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:14:    return { 
+...kmsProviders, gcp: { accessToken } };
+  server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:15:}
+  server\node_modules\mongodb\lib\client-side-encryption\providers\gcp.js:16://# 
+sourceMappingURL=gcp.js.map
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:25:        
+// invalidate the access token, fetch a new access token, and try
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:26:        
+// to authenticate again.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:27:        
+// If the server fails for any other reason, do not clear the cache.
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:28:        
+if (this.cache.hasAccessToken) {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:29:          
+  const token = this.cache.getAccessToken();
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:30:          
+  if (!connection.accessToken) {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:31:          
+      connection.accessToken = token;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:32:          
+  }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:33:          
+  try {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:34:          
+      return await this.finishAuthentication(connection, credentials, token);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:35:          
+  }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:36:          
+  catch (error) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:37:          
+      if (error instanceof error_1.MongoError &&
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:38:          
+          error.code === error_1.MONGODB_ERROR_CODES.AuthenticationFailed) {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:39:          
+          this.cache.removeAccessToken();
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:40:          
+          return await this.execute(connection, credentials);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:41:          
+      }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:42:          
+      else {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:43:          
+          throw error;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:44:          
+      }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:45:          
+  }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:46:        }
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:47:        
+const response = await this.fetchAccessToken(credentials);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:48:        
+this.cache.put(response);
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:49:        
+connection.accessToken = response.accessToken;
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:50:        
+await this.finishAuthentication(connection, credentials, response.accessToken);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:51:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:52:    /**
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:53:     * 
+Fetches the access token using the callback.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:54:     */
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:55:    async 
+fetchAccessToken(credentials) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:56:        
+const controller = new AbortController();
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:57:        
+const params = {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:58:          
+  timeoutContext: controller.signal,
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:59:          
+  version: mongodb_oidc_1.OIDC_VERSION
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\automated_callback_workflow.js:60:        };
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:42:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:43:    const 
+result = JSON.parse(response.body);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:44:    return {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:45:        
+accessToken: result.access_token,
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:46:        
+expiresInSeconds: Number(result.expires_in)
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:47:    };
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:48:}
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:49:/**
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:50: * Determines 
+if a result returned from the endpoint is valid.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:54:function 
+isEndpointResultValid(token) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:55:    if (token 
+== null || typeof token !== 'object')
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:56:        return 
+false;
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:57:    return 
+('accessToken' in token &&
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:58:        typeof 
+token.accessToken === 'string' &&
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:59:        
+'expiresInSeconds' in token &&
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:60:        typeof 
+token.expiresInSeconds === 'number');
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:61:}
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\azure_machine_workflow.js:62://# 
+sourceMappingURL=azure_machine_workflow.js.map
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:10:/** 1 minute in 
+milliseconds */
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:11:exports.AUTOMATED_TI
+MEOUT_MS = 60000;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:12:/** Properties 
+allowed on results of callbacks. */
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:13:const 
+RESULT_PROPERTIES = ['accessToken', 'expiresInSeconds', 'refreshToken'];
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:14:/** Error message 
+when the callback result is invalid. */
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:15:const 
+CALLBACK_RESULT_ERROR = 'User provided OIDC callbacks must return a valid object with an 
+accessToken.';
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:16:/** The time to 
+throttle callback calls. */
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:17:const THROTTLE_MS = 
+100;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:18:/**
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:19: * OIDC 
+implementation of a callback based workflow.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:20: * @internal
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:36:        // Check if 
+the Client Cache has an access token.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:37:        // If it 
+does, cache the access token in the Connection Cache and send a JwtStepRequest
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:38:        // with the 
+cached access token in the speculative authentication SASL payload.
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:39:        if 
+(this.cache.hasAccessToken) {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:40:            const 
+accessToken = this.cache.getAccessToken();
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:41:            
+connection.accessToken = accessToken;
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:42:            const 
+document = (0, command_builders_1.finishCommandDocument)(accessToken);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:43:            
+document.db = credentials.source;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:44:            return 
+{ speculativeAuthenticate: document };
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:45:        }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:46:        return {};
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:47:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:51:     * to be sent.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:52:     */
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:53:    async 
+reauthenticate(connection, credentials) {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:54:        if 
+(this.cache.hasAccessToken) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:55:            // 
+Reauthentication implies the token has expired.
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:56:            if 
+(connection.accessToken === this.cache.getAccessToken()) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:57:                // 
+If connection's access token is the same as the cache's, remove
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:58:                // 
+the token from the cache and connection.
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:59:                
+this.cache.removeAccessToken();
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:60:                
+delete connection.accessToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:61:            }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:62:            else {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:63:                // 
+If the connection's access token is different from the cache's, set
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:64:                // 
+the cache's token on the connection and do not remove from the
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:65:                // 
+cache.
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:66:                
+connection.accessToken = this.cache.getAccessToken();
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:67:            }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:68:        }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:69:        await 
+this.execute(connection, credentials);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:70:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:71:    /**
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:128:/**
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:129: * Determines if a 
+result returned from a request or refresh callback
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:130: * function is 
+invalid. This means the result is nullish, doesn't contain
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:131: * the accessToken 
+required field, and does not contain extra fields.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:132: */
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:133:function 
+isCallbackResultInvalid(tokenResult) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:134:    if 
+(tokenResult == null || typeof tokenResult !== 'object')
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:135:        return 
+true;
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:136:    if 
+(!('accessToken' in tokenResult))
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:137:        return 
+true;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:138:    return 
+!Object.getOwnPropertyNames(tokenResult).every(prop => RESULT_PROPERTIES.includes(prop));
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:139:}
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\callback_workflow.js:140://# 
+sourceMappingURL=callback_workflow.js.map
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\gcp_machine_workflow.js:34:    if 
+(response.status !== 200) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\gcp_machine_workflow.js:35:        throw 
+new error_1.MongoGCPError(`Status code ${response.status} returned from the GCP endpoint. Response 
+body: ${response.body}`);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\gcp_machine_workflow.js:36:    }
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\gcp_machine_workflow.js:37:    return { 
+accessToken: response.body };
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\gcp_machine_workflow.js:38:}
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\gcp_machine_workflow.js:39://# 
+sourceMappingURL=gcp_machine_workflow.js.map
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:26:        // 
+using the access token. If the server returns an Authentication error (18),
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:27:        // 
+invalidate the access token token from the Client Cache, clear the Connection Cache,
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:28:        // 
+and restart the authentication flow. Raise any other errors to the user. On success, exit the 
+algorithm.
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:29:        if 
+(this.cache.hasAccessToken) {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:30:            
+const token = this.cache.getAccessToken();
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:31:            
+connection.accessToken = token;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:32:            
+try {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:33:              
+  return await this.finishAuthentication(connection, credentials, token);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:34:            }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:35:            
+catch (error) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:36:              
+  if (error instanceof error_1.MongoError &&
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:37:              
+      error.code === error_1.MONGODB_ERROR_CODES.AuthenticationFailed) {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:38:              
+      this.cache.removeAccessToken();
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:39:              
+      delete connection.accessToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:40:              
+      return await this.execute(connection, credentials);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:41:              
+  }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:42:              
+  else {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:43:              
+      throw error;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:44:              
+  }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:53:        // 
+errors to the user. On success, exit the algorithm.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:54:        if 
+(this.cache.hasRefreshToken) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:55:            
+const refreshToken = this.cache.getRefreshToken();
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:56:            
+const result = await this.fetchAccessToken(this.cache.getIdpInfo(), credentials, refreshToken);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:57:            
+this.cache.put(result);
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:58:            
+connection.accessToken = result.accessToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:59:            
+try {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:60:              
+  return await this.finishAuthentication(connection, credentials, result.accessToken);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:61:            }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:62:            
+catch (error) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:63:              
+  if (error instanceof error_1.MongoError &&
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:64:              
+      error.code === error_1.MONGODB_ERROR_CODES.AuthenticationFailed) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:65:              
+      this.cache.removeRefreshToken();
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:66:              
+      delete connection.accessToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:67:              
+      return await this.execute(connection, credentials);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:68:              
+  }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:69:              
+  else {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:70:              
+      throw error;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:71:              
+  }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:81:        const 
+startResponse = await this.startAuthentication(connection, credentials);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:82:        const 
+conversationId = startResponse.conversationId;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:83:        const 
+idpInfo = bson_1.BSON.deserialize(startResponse.payload.buffer);
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:84:        const 
+callbackResponse = await this.fetchAccessToken(idpInfo, credentials);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:85:        
+this.cache.put(callbackResponse, idpInfo);
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:86:        
+connection.accessToken = callbackResponse.accessToken;
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:87:        
+return await this.finishAuthentication(connection, credentials, callbackResponse.accessToken, 
+conversationId);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:88:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:89:    /**
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:90:     * 
+Fetches an access token using the callback.
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:91:     */
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:92:    async 
+fetchAccessToken(idpInfo, credentials, refreshToken) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:93:        const 
+controller = new AbortController();
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:94:        const 
+params = {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:95:            
+timeoutContext: controller.signal,
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:96:            
+version: mongodb_oidc_1.OIDC_VERSION,
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\human_callback_workflow.js:97:            
+idpInfo: idpInfo
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\k8s_machine_workflow.js:26:        filename 
+= FALLBACK_FILENAME;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\k8s_machine_workflow.js:27:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\k8s_machine_workflow.js:28:    const token 
+= await (0, promises_1.readFile)(filename, 'utf8');
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\k8s_machine_workflow.js:29:    return { 
+accessToken: token };
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\k8s_machine_workflow.js:30:};
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\k8s_machine_workflow.js:31:exports.k8sCallba
+ck = k8sCallback;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\k8s_machine_workflow.js:32://# 
+sourceMappingURL=k8s_machine_workflow.js.map
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:6:}
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:7:/** @internal */
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:8:class TokenCache {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:9:    get hasAccessToken() {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:10:        return 
+!!this.accessToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:11:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:12:    get hasRefreshToken() 
+{
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:13:        return 
+!!this.refreshToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:14:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:15:    get hasIdpInfo() {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:16:        return 
+!!this.idpInfo;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:17:    }
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:18:    getAccessToken() {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:19:        if 
+(!this.accessToken) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:20:            throw new 
+MongoOIDCError('Attempted to get an access token when none exists.');
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:21:        }
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:22:        return 
+this.accessToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:23:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:24:    getRefreshToken() {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:25:        if 
+(!this.refreshToken) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:26:            throw new 
+MongoOIDCError('Attempted to get a refresh token when none exists.');
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:27:        }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:34:        return 
+this.idpInfo;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:35:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:36:    put(response, 
+idpInfo) {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:37:        this.accessToken 
+= response.accessToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:38:        this.refreshToken 
+= response.refreshToken;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:39:        
+this.expiresInSeconds = response.expiresInSeconds;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:40:        if (idpInfo) {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:41:            this.idpInfo 
+= idpInfo;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:42:        }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:43:    }
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:44:    removeAccessToken() {
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:45:        this.accessToken 
+= undefined;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:46:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:47:    removeRefreshToken() {
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:48:        this.refreshToken 
+= undefined;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:49:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_cache.js:50:}
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_machine_workflow.js:17:        throw 
+new error_1.MongoAWSError(TOKEN_MISSING_ERROR);
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_machine_workflow.js:18:    }
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_machine_workflow.js:19:    const 
+token = await fs.promises.readFile(tokenFile, 'utf8');
+> server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_machine_workflow.js:20:    return { 
+accessToken: token };
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_machine_workflow.js:21:};
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_machine_workflow.js:22:exports.tokenMa
+chineCallback = tokenMachineCallback;
+  server\node_modules\mongodb\lib\cmap\auth\mongodb_oidc\token_machine_workflow.js:23://# 
+sourceMappingURL=token_machine_workflow.js.map
+  server\node_modules\mongodb\lib\connection_string.js:1227:    enableTrace: { type: 'any' },
+  server\node_modules\mongodb\lib\connection_string.js:1228:    requestCert: { type: 'any' },
+  server\node_modules\mongodb\lib\connection_string.js:1229:    rejectUnauthorized: { type: 'any' },
+> server\node_modules\mongodb\lib\connection_string.js:1230:    checkServerIdentity: { type: 'any' },
+  server\node_modules\mongodb\lib\connection_string.js:1231:    keepAliveInitialDelay: { type: 'any' 
+},
+  server\node_modules\mongodb\lib\connection_string.js:1232:    ALPNProtocols: { type: 'any' },
+  server\node_modules\mongodb\lib\connection_string.js:1233:    SNICallback: { type: 'any' },
+  server\node_modules\mongodb\lib\connection_string.js:1234:    session: { type: 'any' },
+  server\node_modules\mongodb\lib\connection_string.js:1235:    requestOCSP: { type: 'any' },
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2050:    }
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2051:    /** @internal */
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2052:    
+_handleXOauth2Token(isRetry, callback) {
+> server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2053:        
+this._auth.oauth2.getToken(isRetry, (err, accessToken) => {
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2054:            if (err) {
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2055:                
+this.logger.info({
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2056:                    tnx: 
+'smtp',
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2057:                    
+username: this._auth.user,
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2058:                    action: 
+'authfail',
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2063:            
+this._responseActions.push(str => {
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2064:                
+this._actionAUTHComplete(str, isRetry, callback);
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2065:            });
+> server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2066:            
+this._sendCommand('AUTH XOAUTH2 ' + this._auth.oauth2.buildXOAuth2Token(accessToken), 
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2067:            //  Hidden for 
+logs
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2068:            'AUTH XOAUTH2 ' 
++ this._auth.oauth2.buildXOAuth2Token('/* secret */'));
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2069:        });
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2070:    }
+  server\node_modules\nodemailer\dist\cjs\smtp-connection\index.js:2071:    /**
+  server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:49:// names the endpoint the 
+credentials go to or is a secret of the application itself, and
+  server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:50:// a message that could set 
+`auth.accessUrl` and force a refresh would have the transport's
+  server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:51:// client secret and refresh 
+token posted to a URL of its choosing
+> server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:52:const MESSAGE_AUTH_KEYS = 
+['type', 'user', 'pass', 'accessToken', 'refreshToken', 'expires'];
+  server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:53:/**
+  server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:54: * Creates a SMTP transport 
+object for Nodemailer
+  server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:55: *
+  server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:56: * @constructor
+  server\node_modules\nodemailer\dist\cjs\smtp-transport\index.js:57: * @param options Connection 
+options
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:51: * provisionCallback(user, renew, 
+callback)
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:52: *   * user is the username to get the 
+token for
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:53: *   * renew is a boolean that if true 
+indicates that existing token failed and needs to be renewed
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:54: *   * callback is the callback to run 
+with (error, accessToken [, expires])
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:55: *     * accessToken is a string
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:56: *     * expires is an optional expire 
+time in milliseconds
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:57: * If provisionCallback is used, then 
+Nodemailer does not try to attempt generating the token by itself
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:58: *
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:59: * @constructor
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:60: * @param options Client information 
+for token generation
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:63: * @param options.clientSecret Client 
+secret value
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:64: * @param options.refreshToken Refresh 
+token for an user
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:65: * @param options.accessUrl Endpoint 
+for token generation, defaults to 'https://accounts.google.com/o/oauth2/token'
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:66: * @param options.accessToken An 
+existing valid accessToken
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:67: * @param options.privateKey Private 
+key for JSW
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:68: * @param options.expires Optional 
+Access Token expire time in ms
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:69: * @param options.timeout Optional TTL 
+for Access Token in seconds
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:70: * @param options.provisionCallback 
+Function to run when a new access token is required
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:71: * @param options.tls Optional TLS 
+options forwarded to the HTTPS token request. Defaults to strict cert validation; supply { 
+rejectUnauthorized: false } only for self-hosted OAuth providers on private CAs.
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:95:        this.options.accessUrl = 
+this.options.accessUrl || 'https://accounts.google.com/o/oauth2/token';
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:96:        this.options.customHeaders = 
+this.options.customHeaders || {};
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:97:        this.options.customParams = 
+this.options.customParams || {};
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:98:        this.accessToken = 
+this.options.accessToken || false;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:99:        if (this.options.expires && 
+Number(this.options.expires)) {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:100:            this.expires = 
+this.options.expires;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:101:        }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:102:        else {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:103:            const timeout = 
+Math.max(Number(this.options.timeout) || 0, 0);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:118:        if (this.configError) {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:119:            return 
+done(this.configError);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:120:        }
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:121:        if (!renew && 
+this.accessToken && (!this.expires || this.expires > Date.now())) {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:122:            this.logger.debug({
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:123:                tnx: 'OAUTH2',
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:124:                user: 
+this.options.user,
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:125:                action: 'reuse'
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:126:            }, 'Reusing existing 
+access token for %s', this.options.user);
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:127:            return callback(null, 
+this.accessToken);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:128:        }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:129:        // check if it is possible to 
+renew, if not, return the current token or error
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:130:        if (!this.provisionCallback 
+&& !this.options.refreshToken && !this.options.serviceClient) {
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:131:            if (this.accessToken) {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:132:                this.logger.debug({
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:133:                    tnx: 'OAUTH2',
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:134:                    user: 
+this.options.user,
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:135:                    action: 'reuse'
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:136:                }, 'Reusing existing 
+access token (no refresh capability) for %s', this.options.user);
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:137:                return callback(null, 
+this.accessToken);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:138:            }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:139:            this.logger.error({
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:140:                tnx: 'OAUTH2',
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:141:                user: 
+this.options.user,
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:142:                action: 'renew'
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:152:        }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:153:        this.renewing = true;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:154:        // Handles token renewal 
+completion - processes queued requests and cleans up
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:155:        const generateCallback = 
+(err, accessToken) => {
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:156:            
+this.renewalQueue.forEach(item => item.callback(err, accessToken));
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:157:            this.renewalQueue = [];
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:158:            this.renewing = false;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:159:            if (err) {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:160:                this.logger.error({
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:161:                    err,
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:172:                }, 'Generated new 
+Access Token for %s', this.options.user);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:173:            }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:174:            // Complete original 
+request
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:175:            done(err, accessToken);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:176:        };
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:177:        if (this.provisionCallback) {
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:178:            
+this.provisionCallback(this.options.user, !!renew, (err, accessToken, expires) => {
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:179:                if (!err && 
+accessToken) {
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:180:                    this.accessToken 
+= accessToken;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:181:                    this.expires = 
+expires || 0;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:182:                }
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:183:                generateCallback(err, 
+accessToken);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:184:            });
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:185:        }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:186:        else {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:187:            
+this.generateToken(generateCallback);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:188:        }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:190:    /**
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:191:     * Updates token values
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:192:     *
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:193:     * @param accessToken New access 
+token
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:194:     * @param timeout Access token 
+lifetime in seconds
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:195:     *
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:196:     * Emits 'token': { user: User 
+email-address, accessToken: the new accessToken, timeout: TTL in seconds}
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:197:     */
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:198:    updateToken(accessToken, timeout) 
+{
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:199:        this.accessToken = 
+accessToken;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:200:        timeout = 
+Math.max(Number(timeout) || 0, 0);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:201:        this.expires = (timeout && 
+Date.now() + timeout * 1000) || 0;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:202:        this.emit('token', {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:203:            user: this.options.user,
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:204:            accessToken: accessToken 
+|| '',
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:205:            expires: this.expires
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:206:        });
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:207:    }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:208:    /**
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:209:     * Generates a new XOAuth2 token 
+with the credentials provided at initialization
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:322:            }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:323:            if (data.access_token) {
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:324:                
+this.updateToken(data.access_token, data.expires_in);
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:325:                return callback(null, 
+this.accessToken);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:326:            }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:327:            const err = new Error('No 
+access token');
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:328:            err.code = errors.EOAUTH2;
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:329:            return done(err);
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:330:        });
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:332:    /**
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:333:     * Converts an access_token and 
+user id into a base64 encoded XOAuth2 token
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:334:     *
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:335:     * @param [accessToken] Access 
+token string
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:336:     * @return Base64 encoded token 
+for IMAP or SMTP login
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:337:     */
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:338:    buildXOAuth2Token(accessToken) {
+> server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:339:        const authData = ['user=' + 
+(this.options.user || ''), 'auth=Bearer ' + (accessToken || this.accessToken), '', ''];
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:340:        return 
+Buffer.from(authData.join('\x01'), 'utf-8').toString('base64');
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:341:    }
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:342:    /**
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:343:     * Custom POST request handler.
+  server\node_modules\nodemailer\dist\cjs\xoauth2\index.js:344:     * This is only needed to keep 
+paths short in Windows, usually this module
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2012:    }
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2013:    /** @internal */
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2014:    
+_handleXOauth2Token(isRetry, callback) {
+> server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2015:        
+this._auth.oauth2.getToken(isRetry, (err, accessToken) => {
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2016:            if (err) {
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2017:                
+this.logger.info({
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2018:                    tnx: 
+'smtp',
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2019:                    
+username: this._auth.user,
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2020:                    action: 
+'authfail',
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2025:            
+this._responseActions.push(str => {
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2026:                
+this._actionAUTHComplete(str, isRetry, callback);
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2027:            });
+> server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2028:            
+this._sendCommand('AUTH XOAUTH2 ' + this._auth.oauth2.buildXOAuth2Token(accessToken), 
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2029:            //  Hidden for 
+logs
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2030:            'AUTH XOAUTH2 ' 
++ this._auth.oauth2.buildXOAuth2Token('/* secret */'));
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2031:        });
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2032:    }
+  server\node_modules\nodemailer\dist\esm\smtp-connection\index.js:2033:    /**
+  server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:11:// names the endpoint the 
+credentials go to or is a secret of the application itself, and
+  server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:12:// a message that could set 
+`auth.accessUrl` and force a refresh would have the transport's
+  server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:13:// client secret and refresh 
+token posted to a URL of its choosing
+> server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:14:const MESSAGE_AUTH_KEYS = 
+['type', 'user', 'pass', 'accessToken', 'refreshToken', 'expires'];
+  server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:15:/**
+  server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:16: * Creates a SMTP transport 
+object for Nodemailer
+  server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:17: *
+  server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:18: * @constructor
+  server\node_modules\nodemailer\dist\esm\smtp-transport\index.js:19: * @param options Connection 
+options
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:13: * provisionCallback(user, renew, 
+callback)
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:14: *   * user is the username to get the 
+token for
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:15: *   * renew is a boolean that if true 
+indicates that existing token failed and needs to be renewed
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:16: *   * callback is the callback to run 
+with (error, accessToken [, expires])
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:17: *     * accessToken is a string
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:18: *     * expires is an optional expire 
+time in milliseconds
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:19: * If provisionCallback is used, then 
+Nodemailer does not try to attempt generating the token by itself
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:20: *
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:21: * @constructor
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:22: * @param options Client information 
+for token generation
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:25: * @param options.clientSecret Client 
+secret value
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:26: * @param options.refreshToken Refresh 
+token for an user
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:27: * @param options.accessUrl Endpoint 
+for token generation, defaults to 'https://accounts.google.com/o/oauth2/token'
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:28: * @param options.accessToken An 
+existing valid accessToken
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:29: * @param options.privateKey Private 
+key for JSW
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:30: * @param options.expires Optional 
+Access Token expire time in ms
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:31: * @param options.timeout Optional TTL 
+for Access Token in seconds
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:32: * @param options.provisionCallback 
+Function to run when a new access token is required
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:33: * @param options.tls Optional TLS 
+options forwarded to the HTTPS token request. Defaults to strict cert validation; supply { 
+rejectUnauthorized: false } only for self-hosted OAuth providers on private CAs.
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:57:        this.options.accessUrl = 
+this.options.accessUrl || 'https://accounts.google.com/o/oauth2/token';
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:58:        this.options.customHeaders = 
+this.options.customHeaders || {};
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:59:        this.options.customParams = 
+this.options.customParams || {};
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:60:        this.accessToken = 
+this.options.accessToken || false;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:61:        if (this.options.expires && 
+Number(this.options.expires)) {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:62:            this.expires = 
+this.options.expires;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:63:        }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:64:        else {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:65:            const timeout = 
+Math.max(Number(this.options.timeout) || 0, 0);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:80:        if (this.configError) {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:81:            return 
+done(this.configError);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:82:        }
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:83:        if (!renew && this.accessToken 
+&& (!this.expires || this.expires > Date.now())) {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:84:            this.logger.debug({
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:85:                tnx: 'OAUTH2',
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:86:                user: 
+this.options.user,
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:87:                action: 'reuse'
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:88:            }, 'Reusing existing 
+access token for %s', this.options.user);
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:89:            return callback(null, 
+this.accessToken);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:90:        }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:91:        // check if it is possible to 
+renew, if not, return the current token or error
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:92:        if (!this.provisionCallback && 
+!this.options.refreshToken && !this.options.serviceClient) {
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:93:            if (this.accessToken) {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:94:                this.logger.debug({
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:95:                    tnx: 'OAUTH2',
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:96:                    user: 
+this.options.user,
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:97:                    action: 'reuse'
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:98:                }, 'Reusing existing 
+access token (no refresh capability) for %s', this.options.user);
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:99:                return callback(null, 
+this.accessToken);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:100:            }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:101:            this.logger.error({
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:102:                tnx: 'OAUTH2',
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:103:                user: 
+this.options.user,
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:104:                action: 'renew'
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:114:        }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:115:        this.renewing = true;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:116:        // Handles token renewal 
+completion - processes queued requests and cleans up
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:117:        const generateCallback = 
+(err, accessToken) => {
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:118:            
+this.renewalQueue.forEach(item => item.callback(err, accessToken));
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:119:            this.renewalQueue = [];
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:120:            this.renewing = false;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:121:            if (err) {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:122:                this.logger.error({
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:123:                    err,
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:134:                }, 'Generated new 
+Access Token for %s', this.options.user);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:135:            }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:136:            // Complete original 
+request
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:137:            done(err, accessToken);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:138:        };
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:139:        if (this.provisionCallback) {
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:140:            
+this.provisionCallback(this.options.user, !!renew, (err, accessToken, expires) => {
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:141:                if (!err && 
+accessToken) {
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:142:                    this.accessToken 
+= accessToken;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:143:                    this.expires = 
+expires || 0;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:144:                }
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:145:                generateCallback(err, 
+accessToken);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:146:            });
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:147:        }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:148:        else {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:149:            
+this.generateToken(generateCallback);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:150:        }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:152:    /**
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:153:     * Updates token values
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:154:     *
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:155:     * @param accessToken New access 
+token
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:156:     * @param timeout Access token 
+lifetime in seconds
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:157:     *
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:158:     * Emits 'token': { user: User 
+email-address, accessToken: the new accessToken, timeout: TTL in seconds}
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:159:     */
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:160:    updateToken(accessToken, timeout) 
+{
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:161:        this.accessToken = 
+accessToken;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:162:        timeout = 
+Math.max(Number(timeout) || 0, 0);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:163:        this.expires = (timeout && 
+Date.now() + timeout * 1000) || 0;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:164:        this.emit('token', {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:165:            user: this.options.user,
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:166:            accessToken: accessToken 
+|| '',
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:167:            expires: this.expires
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:168:        });
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:169:    }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:170:    /**
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:171:     * Generates a new XOAuth2 token 
+with the credentials provided at initialization
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:284:            }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:285:            if (data.access_token) {
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:286:                
+this.updateToken(data.access_token, data.expires_in);
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:287:                return callback(null, 
+this.accessToken);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:288:            }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:289:            const err = new Error('No 
+access token');
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:290:            err.code = errors.EOAUTH2;
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:291:            return done(err);
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:292:        });
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:294:    /**
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:295:     * Converts an access_token and 
+user id into a base64 encoded XOAuth2 token
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:296:     *
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:297:     * @param [accessToken] Access 
+token string
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:298:     * @return Base64 encoded token 
+for IMAP or SMTP login
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:299:     */
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:300:    buildXOAuth2Token(accessToken) {
+> server\node_modules\nodemailer\dist\esm\xoauth2\index.js:301:        const authData = ['user=' + 
+(this.options.user || ''), 'auth=Bearer ' + (accessToken || this.accessToken), '', ''];
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:302:        return 
+Buffer.from(authData.join('\x01'), 'utf-8').toString('base64');
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:303:    }
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:304:    /**
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:305:     * Custom POST request handler.
+  server\node_modules\nodemailer\dist\esm\xoauth2\index.js:306:     * This is only needed to keep 
+paths short in Windows, usually this module
+  server\routes\authRoutes.js:4:import {
+  server\routes\authRoutes.js:5:  registerUser,
+  server\routes\authRoutes.js:6:  loginUser,
+> server\routes\authRoutes.js:7:  refreshAccessToken,
+  server\routes\authRoutes.js:8:  logoutUser,
+  server\routes\authRoutes.js:9:  verifyEmail,
+  server\routes\authRoutes.js:10:  resendVerificationEmail,
+  server\routes\authRoutes.js:11:  forgotPassword,
+  server\routes\authRoutes.js:12:  resetPassword,
+  server\routes\authRoutes.js:30:router.post("/login", loginLimiter, validateLogin, loginUser);
+  server\routes\authRoutes.js:31:
+  server\routes\authRoutes.js:32:// Refresh access token
+> server\routes\authRoutes.js:33:router.post("/refresh", apiLimiter, refreshAccessToken);
+  server\routes\authRoutes.js:34:
+  server\routes\authRoutes.js:35:// Logout
+  server\routes\authRoutes.js:36:router.post("/logout", apiLimiter, logoutUser);
+  server\routes\authRoutes.js:37:router.post(
+  server\routes\authRoutes.js:38:  "/verify-email",
+  server\sockets\meetingSocket.js:12:
+  server\sockets\meetingSocket.js:13:    uniqueDevices.set(item.id, {
+  server\sockets\meetingSocket.js:14:      socketId: item.id,
+> server\sockets\meetingSocket.js:15:      deviceId: item.id,
+  server\sockets\meetingSocket.js:16:      userId,
+  server\sockets\meetingSocket.js:17:      name: item.data.name || "Participant",
+  server\sockets\meetingSocket.js:18:    });
+  server\sockets\meetingSocket.js:19:  });
+  server\sockets\meetingSocket.js:20:
+  server\sockets\meetingSocket.js:37:export const registerMeetingSocket = (io, socket) => {
+  server\sockets\meetingSocket.js:38:  socket.data.userId = socket.user._id.toString();
+  server\sockets\meetingSocket.js:39:  socket.data.name = socket.user.name;
+> server\sockets\meetingSocket.js:40:  socket.data.deviceId = socket.id;
+  server\sockets\meetingSocket.js:41:
+  server\sockets\meetingSocket.js:42:  socket.on("meeting:join", async ({ meetingId } = {}, 
+callback) => {
+  server\sockets\meetingSocket.js:43:    try {
+  server\sockets\meetingSocket.js:44:      if (!meetingId || 
+!mongoose.Types.ObjectId.isValid(meetingId)) {
+  server\sockets\meetingSocket.js:45:        return callback?.({
+  server\sockets\meetingSocket.js:86:      socket.to(room).emit("participant:connected", {
+  server\sockets\meetingSocket.js:87:        userId: socket.data.userId,
+  server\sockets\meetingSocket.js:88:        socketId: socket.id,
+> server\sockets\meetingSocket.js:89:        deviceId: socket.id,
+  server\sockets\meetingSocket.js:90:        name: socket.data.name,
+  server\sockets\meetingSocket.js:91:      });
+  server\sockets\meetingSocket.js:92:
+  server\sockets\meetingSocket.js:93:      await broadcastParticipants(io, room);
+  server\sockets\meetingSocket.js:94:
+  server\sockets\meetingSocket.js:151:      socket.to(room).emit("participant:disconnected", {
+  server\sockets\meetingSocket.js:152:        userId: socket.data.userId,
+  server\sockets\meetingSocket.js:153:        socketId: socket.id,
+> server\sockets\meetingSocket.js:154:        deviceId: socket.id,
+  server\sockets\meetingSocket.js:155:      });
+  server\sockets\meetingSocket.js:156:
+  server\sockets\meetingSocket.js:157:      await socket.leave(room);
+  server\sockets\meetingSocket.js:158:      await broadcastParticipants(io, room);
+  server\sockets\meetingSocket.js:159:
+  server\utils\generateToken.js:2:import jwt from "jsonwebtoken";
+  server\utils\generateToken.js:3:import crypto from "crypto";
+  server\utils\generateToken.js:4:
+> server\utils\generateToken.js:5:export const generateAccessToken = (userId) => {
+  server\utils\generateToken.js:6:  return jwt.sign(
+  server\utils\generateToken.js:7:    { id: userId, type: "access" },
+  server\utils\generateToken.js:8:    process.env.JWT_SECRET,
+  server\utils\generateToken.js:9:    {
+  server\utils\generateToken.js:10:      expiresIn: process.env.JWT_EXPIRE || "15m",
+  server\utils\generateToken.js:29:    .digest("hex");
+  server\utils\generateToken.js:30:};
+  server\utils\generateToken.js:31:
+> server\utils\generateToken.js:32:export const verifyAccessToken = (token) => {
+  server\utils\generateToken.js:33:  const decoded = jwt.verify(token, process.env.JWT_SECRET);
+  server\utils\generateToken.js:34:
+  server\utils\generateToken.js:35:  if (decoded.type !== "access") {
+  server\utils\generateToken.js:36:    throw new Error("Invalid access token");
+  server\utils\generateToken.js:37:  }
+
+

@@ -1,0 +1,579 @@
+--- a/server/models/Meeting.js
++++ b/server/models/Meeting.js
+@@ -82,6 +82,25 @@
+       default: null,
+     },
+ 
++    // Shared meeting notes, saved with the room so participants
++    // can look up later what was decided.
++    notes: {
++      content: {
++        type: String,
++        maxlength: 20000,
++        default: "",
++      },
++      updatedBy: {
++        type: mongoose.Schema.Types.ObjectId,
++        ref: "User",
++        default: null,
++      },
++      updatedAt: {
++        type: Date,
++        default: null,
++      },
++    },
++
+     settings: {
+       waitingRoom: {
+         type: Boolean,
+--- a/server/controllers/meetingController.js
++++ b/server/controllers/meetingController.js
+@@ -1181,3 +1181,148 @@
+ 
+ // BACKWARD COMPATIBILITY
+ export const generateLiveKitToken = getLiveKitToken;
++
++// --------------------------------------------------
++// MEETING NOTES (saved with the room)
++// --------------------------------------------------
++
++// Only the host or someone who actually joined the meeting
++// can read/write its notes.
++const getNotesAccess = async (meetingId, userId) => {
++  const meeting = await Meeting.findById(meetingId);
++
++  if (!meeting) return { meeting: null, allowed: false };
++
++  const isHost = meeting.host.toString() === userId.toString();
++
++  if (isHost) return { meeting, allowed: true };
++
++  const participant = await Participant.findOne({
++    meeting: meeting._id,
++    user: userId,
++    status: { $in: ["joined", "left"] },
++  }).lean();
++
++  return { meeting, allowed: Boolean(participant) };
++};
++
++const formatNotes = (meeting) => ({
++  content: meeting.notes?.content || "",
++  updatedBy: meeting.notes?.updatedBy || null,
++  updatedAt: meeting.notes?.updatedAt || null,
++});
++
++// GET /api/meetings/:id/notes
++export const getMeetingNotes = async (req, res, next) => {
++  try {
++    const { id } = req.params;
++
++    if (!mongoose.Types.ObjectId.isValid(id)) {
++      return res.status(400).json({
++        success: false,
++        message: "Invalid meeting ID",
++      });
++    }
++
++    const { meeting, allowed } = await getNotesAccess(id, req.user._id);
++
++    if (!meeting) {
++      return res.status(404).json({
++        success: false,
++        message: "Meeting not found",
++      });
++    }
++
++    if (!allowed) {
++      return res.status(403).json({
++        success: false,
++        message: "You do not have access to this meeting's notes",
++      });
++    }
++
++    return res.status(200).json({
++      success: true,
++      notes: formatNotes(meeting),
++    });
++  } catch (error) {
++    next(error);
++  }
++};
++
++// PUT /api/meetings/:id/notes
++export const updateMeetingNotes = async (req, res, next) => {
++  try {
++    const { id } = req.params;
++    const { content } = req.body || {};
++
++    if (!mongoose.Types.ObjectId.isValid(id)) {
++      return res.status(400).json({
++        success: false,
++        message: "Invalid meeting ID",
++      });
++    }
++
++    if (typeof content !== "string") {
++      return res.status(400).json({
++        success: false,
++        message: "Notes content is required",
++      });
++    }
++
++    if (content.length > 20000) {
++      return res.status(400).json({
++        success: false,
++        message: "Notes are too long (max 20000 characters)",
++      });
++    }
++
++    const { meeting, allowed } = await getNotesAccess(id, req.user._id);
++
++    if (!meeting) {
++      return res.status(404).json({
++        success: false,
++        message: "Meeting not found",
++      });
++    }
++
++    if (!allowed) {
++      return res.status(403).json({
++        success: false,
++        message: "You do not have access to this meeting's notes",
++      });
++    }
++
++    if (meeting.status === "ended" || meeting.status === "cancelled") {
++      return res.status(400).json({
++        success: false,
++        message: "Notes cannot be edited after the meeting has ended",
++      });
++    }
++
++    meeting.notes = {
++      content,
++      updatedBy: req.user._id,
++      updatedAt: new Date(),
++    };
++
++    await meeting.save();
++
++    const notes = formatNotes(meeting);
++
++    // Live-update everyone else in the room.
++    const io = req.app.get("io");
++    io?.to(`meeting:${meeting._id}`).emit("notes:updated", {
++      meetingId: meeting._id.toString(),
++      notes,
++      updatedByName: req.user.name || "",
++    });
++
++    return res.status(200).json({
++      success: true,
++      message: "Meeting notes saved",
++      notes,
++    });
++  } catch (error) {
++    next(error);
++  }
++};
+--- a/server/routes/meetingRoutes.js
++++ b/server/routes/meetingRoutes.js
+@@ -12,6 +12,8 @@
+   getMeetingById,
+   updateMeetingSettings,
+   generateLiveKitToken,
++  getMeetingNotes,
++  updateMeetingNotes,
+ } from "../controllers/meetingController.js";
+ 
+ import { protect } from "../middleware/authMiddleware.js";
+@@ -51,6 +53,10 @@
+ // Cancel a scheduled meeting
+ router.patch("/:id/cancel", cancelScheduledMeeting);
+ 
++// Meeting notes saved with the room (host / joined participants)
++router.get("/:id/notes", getMeetingNotes);
++router.put("/:id/notes", updateMeetingNotes);
++
+ // Get active meeting details (requires joined participant)
+ router.get("/:id", getMeetingById);
+ 
+--- a/client/src/services/meetingService.js
++++ b/client/src/services/meetingService.js
+@@ -185,6 +185,19 @@
+     return data;
+   },
+ 
++  // Meeting notes saved with the room
++  getMeetingNotes: async (meetingId) => {
++    const { data } = await api.get(`/meetings/${meetingId}/notes`);
++    return data;
++  },
++
++  updateMeetingNotes: async (meetingId, content) => {
++    const { data } = await api.put(`/meetings/${meetingId}/notes`, {
++      content,
++    });
++    return data;
++  },
++
+   // End meeting
+   endMeeting: async (meetingId) => {
+     const { data } = await api.patch(`/meetings/${meetingId}/end`);
+--- a/client/src/app/meeting/[meetingId]/page.js
++++ b/client/src/app/meeting/[meetingId]/page.js
+@@ -18,6 +18,7 @@
+   VideoOff,
+   MonitorUp,
+   MessageSquare,
++  NotebookPen,
+   Users,
+   PhoneOff,
+   Copy,
+@@ -40,6 +41,7 @@
+ 
+ import useLiveKit from "@/hooks/useLiveKit";
+ import VideoTile from "@/components/meeting/VideoTile";
++import MeetingNotesPanel from "@/components/meeting/MeetingNotesPanel";
+ import meetingService from "@/services/meetingService";
+ import useAuthStore from "@/store/authStore";
+ import { getSocket } from "@/lib/socket";
+@@ -1800,6 +1802,21 @@
+               <MessageSquare className="h-5 w-5" />
+             </button>
+ 
++            {/* NOTES */}
++            <button
++              onClick={() =>
++                setActivePanel(activePanel === "notes" ? "" : "notes")
++              }
++              title="Meeting notes"
++              className={`flex h-11 w-11 items-center justify-center rounded-full transition sm:h-12 sm:w-12 ${
++                activePanel === "notes"
++                  ? "bg-blue-600"
++                  : "bg-[#1B2A42] hover:bg-[#263C5D]"
++              }`}
++            >
++              <NotebookPen className="h-5 w-5" />
++            </button>
++
+             {/* PARTICIPANTS */}
+             <button
+               onClick={() =>
+@@ -1879,7 +1896,9 @@
+                   <h2 className="text-sm font-semibold">
+                     {activePanel === "chat"
+                       ? "Meeting chat"
+-                      : "Participants"}
++                      : activePanel === "notes"
++                        ? "Meeting notes"
++                        : "Participants"}
+                   </h2>
+ 
+                   <button
+@@ -2107,6 +2126,10 @@
+                 )}
+ 
+                 {/* PARTICIPANTS PANEL */}
++                {activePanel === "notes" && (
++                  <MeetingNotesPanel meetingId={meetingId} />
++                )}
++
+                 {activePanel === "participants" && (
+                   <div className="min-h-0 flex-1 overflow-y-auto p-4">
+ 
+--- a/client/src/app/(dashboard)/history/page.js
++++ b/client/src/app/(dashboard)/history/page.js
+@@ -10,6 +10,7 @@
+   Clock3,
+   Video,
+   ChevronDown,
++  NotebookPen,
+   Loader2,
+   AlertCircle,
+   RefreshCw,
+@@ -121,6 +122,7 @@
+   const [period, setPeriod] = useState("All time");
+   const [loading, setLoading] = useState(true);
+   const [error, setError] = useState("");
++  const [expandedNotesId, setExpandedNotesId] = useState("");
+ 
+   const fetchHistory = useCallback(async () => {
+     setLoading(true);
+@@ -405,7 +407,45 @@
+                       <span className="rounded-full bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-600">
+                         Ended
+                       </span>
++
++                      {meeting.notes?.content ? (
++                        <button
++                          type="button"
++                          onClick={() =>
++                            setExpandedNotesId(
++                              expandedNotesId === meeting._id
++                                ? ""
++                                : meeting._id
++                            )
++                          }
++                          className="flex items-center gap-1.5 rounded-full bg-[#EEF3FA] px-3 py-1.5 text-xs font-bold text-[#315A9B] transition hover:bg-[#E1EAF6]"
++                        >
++                          <NotebookPen size={14} />
++                          Notes
++                          <ChevronDown
++                            size={14}
++                            className={`transition ${
++                              expandedNotesId === meeting._id
++                                ? "rotate-180"
++                                : ""
++                            }`}
++                          />
++                        </button>
++                      ) : null}
+                     </div>
++
++                    {expandedNotesId === meeting._id &&
++                    meeting.notes?.content ? (
++                      <div className="w-full rounded-xl bg-[#FAFBFD] p-4 lg:order-last">
++                        <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-gray-400">
++                          <NotebookPen size={14} />
++                          Meeting notes
++                        </p>
++                        <p className="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700">
++                          {meeting.notes.content}
++                        </p>
++                      </div>
++                    ) : null}
+                   </motion.div>
+                 );
+               })
+--- a/client/src/components/meeting/MeetingNotesPanel.js
++++ b/client/src/components/meeting/MeetingNotesPanel.js
+@@ -0,0 +1,227 @@
++"use client";
++
++import { useCallback, useEffect, useRef, useState } from "react";
++import { Check, Loader2, NotebookPen } from "lucide-react";
++
++import meetingService from "@/services/meetingService";
++import useAuthStore from "@/store/authStore";
++import { getSocket } from "@/lib/socket";
++
++// Shared meeting notes: saved with the room in the database,
++// auto-saved while typing, and live-synced to everyone in the
++// meeting. After the meeting ends, the notes stay readable in
++// Meeting History.
++export default function MeetingNotesPanel({ meetingId }) {
++  const user = useAuthStore((state) => state.user);
++
++  const [content, setContent] = useState("");
++  const [loading, setLoading] = useState(true);
++  const [saving, setSaving] = useState(false);
++  const [savedAt, setSavedAt] = useState(null);
++  const [error, setError] = useState("");
++  const [remoteNotice, setRemoteNotice] = useState("");
++
++  const dirtyRef = useRef(false);
++  const saveTimerRef = useRef(null);
++  const contentRef = useRef("");
++
++  const save = useCallback(
++    async (value) => {
++      setSaving(true);
++      setError("");
++
++      try {
++        const data = await meetingService.updateMeetingNotes(
++          meetingId,
++          value
++        );
++
++        dirtyRef.current = contentRef.current !== value;
++        setSavedAt(data.notes?.updatedAt || new Date().toISOString());
++      } catch (err) {
++        setError(
++          err?.response?.data?.message ||
++            "Notes save nahi ho paye. Dobara try karo."
++        );
++      } finally {
++        setSaving(false);
++      }
++    },
++    [meetingId]
++  );
++
++  // Load existing notes
++  useEffect(() => {
++    let cancelled = false;
++
++    (async () => {
++      try {
++        const data = await meetingService.getMeetingNotes(meetingId);
++
++        if (cancelled) return;
++
++        const initial = data.notes?.content || "";
++        setContent(initial);
++        contentRef.current = initial;
++        setSavedAt(data.notes?.updatedAt || null);
++      } catch (err) {
++        if (!cancelled) {
++          setError(
++            err?.response?.data?.message ||
++              "Notes load nahi ho paye."
++          );
++        }
++      } finally {
++        if (!cancelled) setLoading(false);
++      }
++    })();
++
++    return () => {
++      cancelled = true;
++    };
++  }, [meetingId]);
++
++  // Live updates from other participants
++  useEffect(() => {
++    const socket = getSocket();
++    if (!socket) return;
++
++    const handleNotesUpdated = (payload) => {
++      if (!payload || String(payload.meetingId) !== String(meetingId)) {
++        return;
++      }
++
++      const updatedBy = String(payload.notes?.updatedBy || "");
++      const myId = String(user?._id || user?.id || "");
++
++      // Ignore the echo of my own save.
++      if (updatedBy && updatedBy === myId) return;
++
++      if (dirtyRef.current) {
++        // Don't overwrite what I'm typing right now.
++        setRemoteNotice(
++          `${payload.updatedByName || "Kisi participant"} ne notes update kiye hain. Tumhara likha save hone par unka version replace ho jayega.`
++        );
++        return;
++      }
++
++      const next = payload.notes?.content || "";
++      setContent(next);
++      contentRef.current = next;
++      setSavedAt(payload.notes?.updatedAt || null);
++      setRemoteNotice(
++        `${payload.updatedByName || "Kisi participant"} ne notes update kiye.`
++      );
++    };
++
++    socket.on("notes:updated", handleNotesUpdated);
++
++    return () => {
++      socket.off("notes:updated", handleNotesUpdated);
++    };
++  }, [meetingId, user]);
++
++  // Flush pending save on unmount
++  useEffect(() => {
++    return () => {
++      if (saveTimerRef.current) {
++        clearTimeout(saveTimerRef.current);
++      }
++
++      if (dirtyRef.current) {
++        meetingService
++          .updateMeetingNotes(meetingId, contentRef.current)
++          .catch(() => {});
++      }
++    };
++  }, [meetingId]);
++
++  const handleChange = (event) => {
++    const value = event.target.value;
++
++    setContent(value);
++    contentRef.current = value;
++    dirtyRef.current = true;
++    setRemoteNotice("");
++
++    if (saveTimerRef.current) {
++      clearTimeout(saveTimerRef.current);
++    }
++
++    // Auto-save after 1.2s of no typing
++    saveTimerRef.current = setTimeout(() => {
++      save(value);
++    }, 1200);
++  };
++
++  if (loading) {
++    return (
++      <div className="flex min-h-0 flex-1 items-center justify-center">
++        <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
++      </div>
++    );
++  }
++
++  return (
++    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
++      <p className="flex items-start gap-2 text-xs leading-5 text-slate-400">
++        <NotebookPen className="mt-0.5 h-4 w-4 shrink-0" />
++        Jo yahan likhoge wo is meeting ke saath save ho jayega.
++        Meeting khatam hone ke baad History me bhi dikhega.
++      </p>
++
++      {remoteNotice ? (
++        <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs leading-5 text-blue-200">
++          {remoteNotice}
++        </p>
++      ) : null}
++
++      {error ? (
++        <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-200">
++          {error}
++        </p>
++      ) : null}
++
++      <textarea
++        value={content}
++        onChange={handleChange}
++        maxLength={20000}
++        placeholder={
++          "Meeting notes likho...\n\n• Kya decide hua\n• Kis ko kya kaam mila\n• Agli meeting kab hai"
++        }
++        className="min-h-0 w-full flex-1 resize-none rounded-xl border border-white/10 bg-[#0B1220] p-3 text-sm leading-6 text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500/60"
++      />
++
++      <div className="flex shrink-0 items-center justify-between gap-3">
++        <p className="flex items-center gap-1.5 text-xs text-slate-400">
++          {saving ? (
++            <>
++              <Loader2 className="h-3.5 w-3.5 animate-spin" />
++              Saving...
++            </>
++          ) : savedAt ? (
++            <>
++              <Check className="h-3.5 w-3.5 text-emerald-400" />
++              Saved{" "}
++              {new Date(savedAt).toLocaleTimeString([], {
++                hour: "2-digit",
++                minute: "2-digit",
++              })}
++            </>
++          ) : (
++            "Auto-save on hai"
++          )}
++        </p>
++
++        <button
++          type="button"
++          disabled={saving}
++          onClick={() => save(contentRef.current)}
++          className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50"
++        >
++          Save notes
++        </button>
++      </div>
++    </div>
++  );
++}

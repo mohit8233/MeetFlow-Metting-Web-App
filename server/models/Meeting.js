@@ -82,6 +82,25 @@ const meetingSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Shared meeting notes, saved with the room so participants
+    // can look up later what was decided.
+    notes: {
+      content: {
+        type: String,
+        maxlength: 20000,
+        default: "",
+      },
+      updatedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null,
+      },
+      updatedAt: {
+        type: Date,
+        default: null,
+      },
+    },
+
     settings: {
       waitingRoom: {
         type: Boolean,

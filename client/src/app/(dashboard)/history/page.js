@@ -10,6 +10,7 @@ import {
   Clock3,
   Video,
   ChevronDown,
+  NotebookPen,
   Loader2,
   AlertCircle,
   RefreshCw,
@@ -121,6 +122,7 @@ export default function HistoryPage() {
   const [period, setPeriod] = useState("All time");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [expandedNotesId, setExpandedNotesId] = useState("");
 
   const fetchHistory = useCallback(async () => {
     setLoading(true);
@@ -405,7 +407,45 @@ export default function HistoryPage() {
                       <span className="rounded-full bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-600">
                         Ended
                       </span>
+
+                      {meeting.notes?.content ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedNotesId(
+                              expandedNotesId === meeting._id
+                                ? ""
+                                : meeting._id
+                            )
+                          }
+                          className="flex items-center gap-1.5 rounded-full bg-[#EEF3FA] px-3 py-1.5 text-xs font-bold text-[#315A9B] transition hover:bg-[#E1EAF6]"
+                        >
+                          <NotebookPen size={14} />
+                          Notes
+                          <ChevronDown
+                            size={14}
+                            className={`transition ${
+                              expandedNotesId === meeting._id
+                                ? "rotate-180"
+                                : ""
+                            }`}
+                          />
+                        </button>
+                      ) : null}
                     </div>
+
+                    {expandedNotesId === meeting._id &&
+                    meeting.notes?.content ? (
+                      <div className="w-full rounded-xl bg-[#FAFBFD] p-4 lg:order-last">
+                        <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-gray-400">
+                          <NotebookPen size={14} />
+                          Meeting notes
+                        </p>
+                        <p className="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700">
+                          {meeting.notes.content}
+                        </p>
+                      </div>
+                    ) : null}
                   </motion.div>
                 );
               })

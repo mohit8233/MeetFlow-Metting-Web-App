@@ -18,6 +18,7 @@ import {
   VideoOff,
   MonitorUp,
   MessageSquare,
+  NotebookPen,
   Users,
   PhoneOff,
   Copy,
@@ -40,6 +41,7 @@ import {
 
 import useLiveKit from "@/hooks/useLiveKit";
 import VideoTile from "@/components/meeting/VideoTile";
+import MeetingNotesPanel from "@/components/meeting/MeetingNotesPanel";
 import meetingService from "@/services/meetingService";
 import useAuthStore from "@/store/authStore";
 import { getSocket } from "@/lib/socket";
@@ -1800,6 +1802,21 @@ export default function MeetingRoomPage() {
               <MessageSquare className="h-5 w-5" />
             </button>
 
+            {/* NOTES */}
+            <button
+              onClick={() =>
+                setActivePanel(activePanel === "notes" ? "" : "notes")
+              }
+              title="Meeting notes"
+              className={`flex h-11 w-11 items-center justify-center rounded-full transition sm:h-12 sm:w-12 ${
+                activePanel === "notes"
+                  ? "bg-blue-600"
+                  : "bg-[#1B2A42] hover:bg-[#263C5D]"
+              }`}
+            >
+              <NotebookPen className="h-5 w-5" />
+            </button>
+
             {/* PARTICIPANTS */}
             <button
               onClick={() =>
@@ -1879,7 +1896,9 @@ export default function MeetingRoomPage() {
                   <h2 className="text-sm font-semibold">
                     {activePanel === "chat"
                       ? "Meeting chat"
-                      : "Participants"}
+                      : activePanel === "notes"
+                        ? "Meeting notes"
+                        : "Participants"}
                   </h2>
 
                   <button
@@ -2107,6 +2126,10 @@ export default function MeetingRoomPage() {
                 )}
 
                 {/* PARTICIPANTS PANEL */}
+                {activePanel === "notes" && (
+                  <MeetingNotesPanel meetingId={meetingId} />
+                )}
+
                 {activePanel === "participants" && (
                   <div className="min-h-0 flex-1 overflow-y-auto p-4">
 

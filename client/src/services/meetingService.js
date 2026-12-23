@@ -185,6 +185,19 @@ getLiveKitToken: async (meetingId, deviceId) => {
     return data;
   },
 
+  // Meeting notes saved with the room
+  getMeetingNotes: async (meetingId) => {
+    const { data } = await api.get(`/meetings/${meetingId}/notes`);
+    return data;
+  },
+
+  updateMeetingNotes: async (meetingId, content) => {
+    const { data } = await api.put(`/meetings/${meetingId}/notes`, {
+      content,
+    });
+    return data;
+  },
+
   // End meeting
   endMeeting: async (meetingId) => {
     const { data } = await api.patch(`/meetings/${meetingId}/end`);
