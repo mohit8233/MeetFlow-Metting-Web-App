@@ -15,6 +15,7 @@ import {
   Loader2,
   AlertCircle,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import api from "@/lib/api";
 
@@ -165,6 +166,31 @@ export default function HistoryPage() {
   useEffect(() => {
     fetchHistory();
   }, [fetchHistory]);
+
+  const handleDeleteNotes = async (meeting) => {
+    if (!window.confirm("Is meeting ke notes delete kar dein? Ye wapas nahi aayenge.")) return;
+    try {
+      await api.delete(`/meetings/${meeting._id}/notes`);
+      setHistoryData((prev) => prev.map((m) =>
+        m._id === meeting._id ? { ...m, notes: { ...(m.notes || {}), content: "" } } : m));
+      setExpandedNotesId("");
+    } catch (err) {
+      window.alert(err.response?.data?.message || "Notes delete nahi ho paye. Sirf host delete kar sakta hai.");
+    }
+  };
+
+  const handleDeleteTranscriptLine = async (meeting, line) => {
+    if (!window.confirm("Ye transcript line delete kar dein?")) return;
+    try {
+      await api.delete(`/meetings/${meeting._id}/transcript/${line._id}`);
+      setHistoryData((prev) => prev.map((m) =>
+        m._id === meeting._id
+          ? { ...m, transcript: (m.transcript || []).filter((l) => l._id !== line._id) }
+          : m));
+    } catch (err) {
+      window.alert(err.response?.data?.message || "Line delete nahi ho payi.");
+    }
+  };
 
   const filtered = useMemo(() => {
     return historyData.filter((meeting) => {
@@ -471,6 +497,10 @@ export default function HistoryPage() {
                         <p className="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700">
                           {meeting.notes.content}
                         </p>
+                        <button type="button" onClick={() => handleDeleteNotes(meeting)}
+                          className="mt-3 flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 transition hover:bg-red-100">
+                          <Trash2 size={14} /> Notes delete karo (sirf host)
+                        </button>
                       </div>
                     ) : null}
 
@@ -498,6 +528,13 @@ export default function HistoryPage() {
                               ) : null}
                               {": "}
                               {line.text}
+                              {line._id ? (
+                                <button type="button" title="Ye line delete karo"
+                                  onClick={() => handleDeleteTranscriptLine(meeting, line)}
+                                  className="ml-2 inline-flex align-middle text-red-400 transition hover:text-red-600">
+                                  <Trash2 size={13} />
+                                </button>
+                              ) : null}
                             </p>
                           ))}
                         </div>

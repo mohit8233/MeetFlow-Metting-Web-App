@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Loader2, NotebookPen } from "lucide-react";
+import { Check, Loader2, NotebookPen, Trash2 } from "lucide-react";
 
 import meetingService from "@/services/meetingService";
 import useAuthStore from "@/store/authStore";
@@ -11,7 +11,7 @@ import { getSocket } from "@/lib/socket";
 // auto-saved while typing, and live-synced to everyone in the
 // meeting. After the meeting ends, the notes stay readable in
 // Meeting History.
-export default function MeetingNotesPanel({ meetingId }) {
+export default function MeetingNotesPanel({ meetingId, isHost = false }) {
   const user = useAuthStore((state) => state.user);
 
   const [content, setContent] = useState("");
@@ -136,6 +136,18 @@ export default function MeetingNotesPanel({ meetingId }) {
     };
   }, [meetingId]);
 
+  const handleDelete = async () => {
+    if (!window.confirm("Poore meeting notes delete kar dein? Ye wapas nahi aayenge.")) return;
+    try {
+      await meetingService.deleteMeetingNotes(meetingId);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      dirtyRef.current = false;
+      setContent(""); contentRef.current = ""; setSavedAt(null);
+    } catch (err) {
+      setError(err?.response?.data?.message || "Notes delete nahi ho paye.");
+    }
+  };
+
   const handleChange = (event) => {
     const value = event.target.value;
 
@@ -213,6 +225,12 @@ export default function MeetingNotesPanel({ meetingId }) {
           )}
         </p>
 
+        {isHost && content ? (
+          <button type="button" onClick={handleDelete}
+            className="flex items-center gap-1.5 rounded-lg bg-red-500/15 px-3 py-2 text-xs font-semibold text-red-300 transition hover:bg-red-500/25">
+            <Trash2 className="h-3.5 w-3.5" /> Delete
+          </button>
+        ) : null}
         <button
           type="button"
           disabled={saving}

@@ -219,6 +219,18 @@ getLiveKitToken: async (meetingId, deviceId) => {
     return data;
   },
 
+  deleteMeetingNotes: async (meetingId) => {
+    const { data } = await api.delete(`/meetings/${meetingId}/notes`);
+    return data;
+  },
+
+  deleteTranscriptLine: async (meetingId, lineId) => {
+    const { data } = await api.delete(
+      `/meetings/${meetingId}/transcript/${lineId}`
+    );
+    return data;
+  },
+
   // Late-joiner catch-up (notes + transcript summary list)
   getMeetingCatchup: async (meetingId) => {
     const { data } = await api.get(`/meetings/${meetingId}/catchup`);

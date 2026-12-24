@@ -19,6 +19,7 @@ import {
   updateTranscriptStatus,
 } from "../controllers/meetingController.js";
 import { getMeetingCatchup } from "../controllers/catchupController.js";
+import { deleteMeetingNotes, deleteTranscriptLine } from "../controllers/notesDeleteController.js";
 
 import { protect } from "../middleware/authMiddleware.js";
 
@@ -60,6 +61,8 @@ router.patch("/:id/cancel", cancelScheduledMeeting);
 // Meeting notes saved with the room (host / joined participants)
 router.get("/:id/notes", getMeetingNotes);
 router.put("/:id/notes", updateMeetingNotes);
+router.delete("/:id/notes", deleteMeetingNotes);
+router.delete("/:id/transcript/:lineId", deleteTranscriptLine);
 
 // Live transcript saved with the room (host / joined participants)
 router.get("/:id/transcript", getMeetingTranscript);

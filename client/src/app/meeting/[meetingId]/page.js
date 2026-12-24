@@ -2199,7 +2199,7 @@ export default function MeetingRoomPage() {
 
                 {/* PARTICIPANTS PANEL */}
                 {activePanel === "notes" && (
-                  <MeetingNotesPanel meetingId={meetingId} />
+                  <MeetingNotesPanel meetingId={meetingId} isHost={isHost} />
                 )}
 
                 {activePanel === "participants" && (
