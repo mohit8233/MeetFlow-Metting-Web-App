@@ -19,6 +19,7 @@ import {
   updateTranscriptStatus,
 } from "../controllers/meetingController.js";
 import { getMeetingCatchup } from "../controllers/catchupController.js";
+import { getMeetingPreview } from "../controllers/previewController.js";
 import { deleteMeetingNotes, deleteTranscriptLine } from "../controllers/notesDeleteController.js";
 
 import { protect } from "../middleware/authMiddleware.js";
@@ -30,6 +31,9 @@ import {
 } from "../validators/meetingValidator.js";
 
 const router = express.Router();
+
+// Public: link preview (WhatsApp/Telegram crawler) — sirf title + host naam
+router.get("/preview/:key", getMeetingPreview);
 
 // Authentication required for all meeting routes
 router.use(protect);
