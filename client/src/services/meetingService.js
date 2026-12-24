@@ -198,6 +198,33 @@ getLiveKitToken: async (meetingId, deviceId) => {
     return data;
   },
 
+  // Live transcript saved with the room
+  getMeetingTranscript: async (meetingId) => {
+    const { data } = await api.get(`/meetings/${meetingId}/transcript`);
+    return data;
+  },
+
+  addTranscriptLines: async (meetingId, lines) => {
+    const { data } = await api.post(`/meetings/${meetingId}/transcript`, {
+      lines,
+    });
+    return data;
+  },
+
+  updateTranscriptStatus: async (meetingId, active) => {
+    const { data } = await api.post(
+      `/meetings/${meetingId}/transcript/status`,
+      { active }
+    );
+    return data;
+  },
+
+  // Late-joiner catch-up (notes + transcript summary list)
+  getMeetingCatchup: async (meetingId) => {
+    const { data } = await api.get(`/meetings/${meetingId}/catchup`);
+    return data;
+  },
+
   // End meeting
   endMeeting: async (meetingId) => {
     const { data } = await api.patch(`/meetings/${meetingId}/end`);

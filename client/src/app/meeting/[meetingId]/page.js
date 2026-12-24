@@ -19,6 +19,7 @@ import {
   MonitorUp,
   MessageSquare,
   NotebookPen,
+  Captions,
   Users,
   PhoneOff,
   Copy,
@@ -42,6 +43,8 @@ import {
 import useLiveKit from "@/hooks/useLiveKit";
 import VideoTile from "@/components/meeting/VideoTile";
 import MeetingNotesPanel from "@/components/meeting/MeetingNotesPanel";
+import MeetingTranscriptPanel from "@/components/meeting/MeetingTranscriptPanel";
+import LateJoinerBanner from "@/components/meeting/LateJoinerBanner";
 import meetingService from "@/services/meetingService";
 import useAuthStore from "@/store/authStore";
 import { getSocket } from "@/lib/socket";
@@ -130,7 +133,43 @@ export default function MeetingRoomPage() {
   // --------------------------------------------------
 
   const [activePanel, setActivePanel] = useState("");
+  // Transcript panel ek baar khulne ke baad mounted rehta hai,
+  // taaki panel band karne par bhi boli hui baat save hoti rahe.
+  const [transcriptMounted, setTranscriptMounted] = useState(false);
+  // Kaun-kaun transcript chala raha hai (sabko indicator dikhta hai)
+  const [transcriptUsers, setTranscriptUsers] = useState({});
   const [handRaised, setHandRaised] = useState(false);
+
+  // Transcript ON/OFF indicator: koi bhi transcript chalaye to
+  // meeting me sabko upar laal nishan dikhta hai.
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket) return;
+
+    const handleStatus = (payload) => {
+      if (!payload || String(payload.meetingId) !== String(meetingId)) {
+        return;
+      }
+
+      setTranscriptUsers((prev) => {
+        const next = { ...prev };
+
+        if (payload.active) {
+          next[payload.userId] = payload.userName || "Participant";
+        } else {
+          delete next[payload.userId];
+        }
+
+        return next;
+      });
+    };
+
+    socket.on("transcript:status", handleStatus);
+
+    return () => {
+      socket.off("transcript:status", handleStatus);
+    };
+  }, [meetingId]);
 
   const [participantRecords, setParticipantRecords] = useState([]);
   const [participantActionId, setParticipantActionId] = useState("");
@@ -1528,6 +1567,15 @@ export default function MeetingRoomPage() {
               {socketConnected ? "Connected" : "Reconnecting"}
               <span>•</span>
               <span>{participantCount} participants</span>
+              {Object.keys(transcriptUsers).length > 0 && (
+                <>
+                  <span>•</span>
+                  <span className="flex items-center gap-1 font-medium text-red-300">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                    Transcript ON
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1817,6 +1865,27 @@ export default function MeetingRoomPage() {
               <NotebookPen className="h-5 w-5" />
             </button>
 
+            {/* TRANSCRIPT */}
+            <button
+              onClick={() => {
+                setTranscriptMounted(true);
+                setActivePanel(
+                  activePanel === "transcript" ? "" : "transcript"
+                );
+              }}
+              title="Live transcript"
+              className={`relative flex h-11 w-11 items-center justify-center rounded-full transition sm:h-12 sm:w-12 ${
+                activePanel === "transcript"
+                  ? "bg-blue-600"
+                  : "bg-[#1B2A42] hover:bg-[#263C5D]"
+              }`}
+            >
+              <Captions className="h-5 w-5" />
+              {Object.keys(transcriptUsers).length > 0 && (
+                <span className="absolute right-1 top-1 h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
+              )}
+            </button>
+
             {/* PARTICIPANTS */}
             <button
               onClick={() =>
@@ -1870,8 +1939,11 @@ export default function MeetingRoomPage() {
         </section>
 
         {/* SIDE PANEL */}
+        {/* Late joiner ke liye ab tak ki baatein */}
+        <LateJoinerBanner meetingId={meetingId} />
+
         <AnimatePresence>
-          {activePanel && (
+          {activePanel && activePanel !== "transcript" && (
             <>
               {/* MOBILE BACKDROP */}
               <motion.button
@@ -2355,6 +2427,54 @@ export default function MeetingRoomPage() {
             </>
           )}
         </AnimatePresence>
+
+        {/* TRANSCRIPT PANEL (mounted rehta hai, band karne par
+            bhi transcript chalta rehta hai) */}
+        {transcriptMounted && (
+          <div
+            className={
+              activePanel === "transcript"
+                ? "fixed bottom-0 right-0 top-0 z-40 flex w-[min(90vw,380px)] flex-col border-l border-white/10 bg-[#101827] shadow-2xl sm:relative sm:z-10 sm:w-[350px]"
+                : "hidden"
+            }
+          >
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4">
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                Live transcript
+                {Object.keys(transcriptUsers).length > 0 && (
+                  <span className="flex items-center gap-1 text-xs font-medium text-red-300">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                    ON
+                  </span>
+                )}
+              </h2>
+
+              <button
+                onClick={() => setActivePanel("")}
+                className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <MeetingTranscriptPanel
+              meetingId={meetingId}
+              onStatusChange={(active) => {
+                setTranscriptUsers((prev) => {
+                  const next = { ...prev };
+
+                  if (active) {
+                    next[currentUserId] = user?.name || "You";
+                  } else {
+                    delete next[currentUserId];
+                  }
+
+                  return next;
+                });
+              }}
+            />
+          </div>
+        )}
       </main>
     </div>
   );

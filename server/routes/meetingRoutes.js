@@ -14,7 +14,11 @@ import {
   generateLiveKitToken,
   getMeetingNotes,
   updateMeetingNotes,
+  getMeetingTranscript,
+  addTranscriptLines,
+  updateTranscriptStatus,
 } from "../controllers/meetingController.js";
+import { getMeetingCatchup } from "../controllers/catchupController.js";
 
 import { protect } from "../middleware/authMiddleware.js";
 
@@ -56,6 +60,14 @@ router.patch("/:id/cancel", cancelScheduledMeeting);
 // Meeting notes saved with the room (host / joined participants)
 router.get("/:id/notes", getMeetingNotes);
 router.put("/:id/notes", updateMeetingNotes);
+
+// Live transcript saved with the room (host / joined participants)
+router.get("/:id/transcript", getMeetingTranscript);
+router.post("/:id/transcript", addTranscriptLines);
+router.post("/:id/transcript/status", updateTranscriptStatus);
+
+// Late-joiner catch-up: ab tak ke notes + transcript
+router.get("/:id/catchup", getMeetingCatchup);
 
 // Get active meeting details (requires joined participant)
 router.get("/:id", getMeetingById);

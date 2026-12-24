@@ -11,6 +11,7 @@ import {
   Video,
   ChevronDown,
   NotebookPen,
+  Captions,
   Loader2,
   AlertCircle,
   RefreshCw,
@@ -123,6 +124,7 @@ export default function HistoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedNotesId, setExpandedNotesId] = useState("");
+  const [expandedTranscriptId, setExpandedTranscriptId] = useState("");
 
   const fetchHistory = useCallback(async () => {
     setLoading(true);
@@ -432,6 +434,31 @@ export default function HistoryPage() {
                           />
                         </button>
                       ) : null}
+
+                      {meeting.transcript?.length ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedTranscriptId(
+                              expandedTranscriptId === meeting._id
+                                ? ""
+                                : meeting._id
+                            )
+                          }
+                          className="flex items-center gap-1.5 rounded-full bg-[#EEF3FA] px-3 py-1.5 text-xs font-bold text-[#315A9B] transition hover:bg-[#E1EAF6]"
+                        >
+                          <Captions size={14} />
+                          Transcript
+                          <ChevronDown
+                            size={14}
+                            className={`transition ${
+                              expandedTranscriptId === meeting._id
+                                ? "rotate-180"
+                                : ""
+                            }`}
+                          />
+                        </button>
+                      ) : null}
                     </div>
 
                     {expandedNotesId === meeting._id &&
@@ -444,6 +471,36 @@ export default function HistoryPage() {
                         <p className="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700">
                           {meeting.notes.content}
                         </p>
+                      </div>
+                    ) : null}
+
+                    {expandedTranscriptId === meeting._id &&
+                    meeting.transcript?.length ? (
+                      <div className="w-full rounded-xl bg-[#FAFBFD] p-4 lg:order-last">
+                        <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-gray-400">
+                          <Captions size={14} />
+                          Meeting transcript
+                        </p>
+                        <div className="flex max-h-80 flex-col gap-2.5 overflow-y-auto">
+                          {meeting.transcript.map((line, index) => (
+                            <p
+                              key={line._id || index}
+                              className="break-words text-sm leading-6 text-gray-700"
+                            >
+                              <span className="font-semibold text-[#315A9B]">
+                                {line.speakerName || "Participant"}
+                              </span>
+                              {line.spokenAt ? (
+                                <span className="text-xs text-gray-400">
+                                  {" "}
+                                  · {formatTime(line.spokenAt)}
+                                </span>
+                              ) : null}
+                              {": "}
+                              {line.text}
+                            </p>
+                          ))}
+                        </div>
                       </div>
                     ) : null}
                   </motion.div>

@@ -1326,3 +1326,206 @@ export const updateMeetingNotes = async (req, res, next) => {
     next(error);
   }
 };
+
+// --------------------------------------------------
+// LIVE TRANSCRIPT (spoken words -> text, saved with the room)
+// --------------------------------------------------
+
+const formatTranscriptLine = (line) => ({
+  _id: line._id,
+  speaker: line.speaker || null,
+  speakerName: line.speakerName || "",
+  text: line.text || "",
+  spokenAt: line.spokenAt || null,
+});
+
+// GET /api/meetings/:id/transcript
+export const getMeetingTranscript = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid meeting ID",
+      });
+    }
+
+    const { meeting, allowed } = await getNotesAccess(id, req.user._id);
+
+    if (!meeting) {
+      return res.status(404).json({
+        success: false,
+        message: "Meeting not found",
+      });
+    }
+
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have access to this meeting's transcript",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      transcript: (meeting.transcript || []).map(formatTranscriptLine),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/meetings/:id/transcript
+// Body: { lines: [{ text, spokenAt }] } — speaker is always the
+// logged-in user, so nobody can put words in someone else's name.
+export const addTranscriptLines = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { lines } = req.body || {};
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid meeting ID",
+      });
+    }
+
+    if (!Array.isArray(lines) || lines.length === 0 || lines.length > 50) {
+      return res.status(400).json({
+        success: false,
+        message: "Transcript lines are required (max 50 at a time)",
+      });
+    }
+
+    const cleaned = [];
+
+    for (const line of lines) {
+      const text = typeof line?.text === "string" ? line.text.trim() : "";
+
+      if (!text) continue;
+
+      if (text.length > 2000) {
+        return res.status(400).json({
+          success: false,
+          message: "Transcript line is too long (max 2000 characters)",
+        });
+      }
+
+      const spokenAt = line?.spokenAt ? new Date(line.spokenAt) : new Date();
+
+      cleaned.push({
+        speaker: req.user._id,
+        speakerName: req.user.name || "Participant",
+        text,
+        spokenAt: Number.isNaN(spokenAt.getTime()) ? new Date() : spokenAt,
+      });
+    }
+
+    if (cleaned.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Transcript lines are required",
+      });
+    }
+
+    const { meeting, allowed } = await getNotesAccess(id, req.user._id);
+
+    if (!meeting) {
+      return res.status(404).json({
+        success: false,
+        message: "Meeting not found",
+      });
+    }
+
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have access to this meeting's transcript",
+      });
+    }
+
+    if (meeting.status === "ended" || meeting.status === "cancelled") {
+      return res.status(400).json({
+        success: false,
+        message: "Transcript cannot be added after the meeting has ended",
+      });
+    }
+
+    meeting.transcript.push(...cleaned);
+
+    // Keep the document bounded: last 5000 lines are plenty.
+    if (meeting.transcript.length > 5000) {
+      meeting.transcript = meeting.transcript.slice(-5000);
+    }
+
+    await meeting.save();
+
+    const saved = meeting.transcript
+      .slice(-cleaned.length)
+      .map(formatTranscriptLine);
+
+    // Live-update everyone else in the room.
+    const io = req.app.get("io");
+    io?.to(`meeting:${meeting._id}`).emit("transcript:lines", {
+      meetingId: meeting._id.toString(),
+      lines: saved,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Transcript saved",
+      lines: saved,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/meetings/:id/transcript/status
+// Body: { active: true/false } — tells everyone in the room that
+// transcription is on/off, so it never runs secretly.
+export const updateTranscriptStatus = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const active = Boolean(req.body?.active);
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid meeting ID",
+      });
+    }
+
+    const { meeting, allowed } = await getNotesAccess(id, req.user._id);
+
+    if (!meeting) {
+      return res.status(404).json({
+        success: false,
+        message: "Meeting not found",
+      });
+    }
+
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have access to this meeting's transcript",
+      });
+    }
+
+    const io = req.app.get("io");
+    io?.to(`meeting:${meeting._id}`).emit("transcript:status", {
+      meetingId: meeting._id.toString(),
+      active,
+      userId: req.user._id.toString(),
+      userName: req.user.name || "Participant",
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: active ? "Transcript on" : "Transcript off",
+    });
+  } catch (error) {
+    next(error);
+  }
+};

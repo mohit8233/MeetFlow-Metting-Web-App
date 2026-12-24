@@ -101,6 +101,34 @@ const meetingSchema = new mongoose.Schema(
       },
     },
 
+    // Live transcript lines: spoken words converted to text in
+    // the browser and auto-saved with the room.
+    transcript: [
+      {
+        speaker: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+          default: null,
+        },
+        speakerName: {
+          type: String,
+          trim: true,
+          maxlength: 100,
+          default: "",
+        },
+        text: {
+          type: String,
+          trim: true,
+          maxlength: 2000,
+          required: true,
+        },
+        spokenAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
+
     settings: {
       waitingRoom: {
         type: Boolean,
